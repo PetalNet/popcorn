@@ -27,3 +27,33 @@ _Avoid_: Compute path, hardware slot, device
 **Harness**:
 An external AI client or agent workflow (such as Claude Code or OpenCode) that inspects Collective availability via Popcorn's CLI or MCP surface and explicitly chooses which direct Node endpoints to call.
 _Avoid_: Orchestrator, LLM agent, AI client
+
+## Identity & Membership
+
+**Node Delegation**:
+A narrowly scoped, revocable cryptographic grant issued by a Member's root identity authorizing a specific Node or mobile device to act on the Member's behalf within a Collective.
+_Avoid_: Machine key, session token, sub-account
+
+**Admin Device**:
+A Member's first or explicitly promoted device (desktop or mobile) that stores the Member's encrypted root identity key to sign new Node Delegations, revocations, and Collective governance votes.
+_Avoid_: Master node, primary computer, controller
+
+**Roster**:
+The collectively governed list of active Members and admission/removal rules for a single Collective.
+_Avoid_: Member table, ACL, directory
+
+**Roster Lease**:
+A time-bounded, periodically renewed collective endorsement of a Roster that caps how long a partitioned Node continues trusting cached Collective membership.
+_Avoid_: Cache TTL, heartbeat timeout, auth expiry
+
+**Priority Tier**:
+A local ranking configured by a Node's owner that orders their own workloads and joined Collectives during compute contention.
+_Avoid_: Quality of service, weight class, quota tier
+
+**Member Profile**:
+A signed, Collective-scoped display metadata record (display name, optional avatar, and extensible external identity links) so Members interact with human-friendly names rather than raw cryptographic keys.
+_Avoid_: User profile, handle, account card
+
+**Invite Ticket**:
+A single-use, expiring out-of-band admission artifact carrying a Collective's genesis hash, bootstrap peer hints, inviter signature, and one-time nonce.
+_Avoid_: Invite link, join token, room code
