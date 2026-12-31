@@ -4,7 +4,7 @@
 **Status:** Feasibility validated for prototyping · **Canonical Glossary:** [CONTEXT.md](../../CONTEXT.md) · **Wayfinder Map:** [map.md](../../.scratch/popcorn-spec/map.md)
 
 > [!IMPORTANT]
-> This document synthesizes all seven primary-source research investigations conducted for **Popcorn** ([01](01-serverless-state-and-history.md), [02](02-p2p-nat-and-inference-transport.md), [03](03-inference-runtime-and-vram-preemption.md), [04](04-idle-detection-and-desktop-ui.md), [05](05-harness-mcp-and-openai-surface.md), [16 · Cocore](16-cocore-prior-art.md), and [17 · Pooled](17-pooled-prior-art.md)). Every technical claim traces back to official docs, RFCs, crate manifests, and pinned upstream commits in those reports.
+> This document synthesizes all eight primary-source research investigations conducted for **Popcorn** ([01](01-serverless-state-and-history.md), [02](02-p2p-nat-and-inference-transport.md), [03](03-inference-runtime-and-vram-preemption.md), [04](04-idle-detection-and-desktop-ui.md), [05](05-harness-mcp-and-openai-surface.md), [16 · Cocore](16-cocore-prior-art.md), [17 · Pooled](17-pooled-prior-art.md), and [18 · Post-Quantum Cryptography](18-pqc-transport-identity-and-storage.md)). Every technical claim traces back to official docs, RFCs, crate manifests, and pinned upstream commits in those reports.
 
 ---
 
@@ -81,8 +81,8 @@ flowchart TD
 
 | Subsystem | Recommended Choice | Pinned Versions / APIs | Fallback / Alternative | Source Report |
 |---|---|---|---|---|
-| **Serverless State & History** | Signed per-Collective, per-writer canonical CBOR streams + bounded SQLite + direct anti-entropy | `ed25519-dalek 3.0.0`, `blake3 1.8.9`, `rusqlite 0.44.0` (WAL) | `iroh-docs 0.101.0` + `iroh-blobs 0.103.1` (avoid yanked `0.103.0`); `loro 1.21.4` for rich concurrent edits | [01](01-serverless-state-and-history.md) |
-| **P2P Transport & NAT** | `iroh` QUIC streams + versioned ALPN (`popcorn/inference/1`) + relay-disabled LAN endpoint | `iroh 1.7.0` (Rust 1.91 MSRV), `iroh-relay 1.7.0`, `iroh-mdns-address-lookup 0.6.1` | `rust-libp2p 0.57.1` (override 120s / 128 KiB relay caps for SSE); `webrtc` / `str0m` if browser-direct needed | [02](02-p2p-nat-and-inference-transport.md) |
+| **Serverless State & History** | Signed per-Collective, per-writer canonical CBOR streams + **hourly Merkle-batched ML-DSA-65 seals** (44.90 MiB/30d, 128 MiB budget) + bounded SQLite + direct anti-entropy | `ML-DSA-65` (FIPS 204), RFC 9162 SHA-384 Merkle, `rusqlite 0.44.0` (WAL) | `iroh-docs 0.101.0` + `iroh-blobs 0.103.1` (outer metadata only; avoid yanked `0.103.0`); `loro 1.21.4` | [01](01-serverless-state-and-history.md) · [18](18-pqc-transport-identity-and-storage.md) |
+| **P2P Transport, NAT & PQC** | `iroh 1.7.0` QUIC with **mandatory `X25519MLKEM768`** (singleton `CryptoProvider`, 0-RTT off) + **mutual exporter-bound `ML-DSA-65` auth** (`popcorn/pq/1`) + relay-disabled LAN endpoint | `iroh 1.7.0` (`tls-aws-lc-rs`), `rustls 0.23.46`, `aws-lc-rs 1.19.0`, `iroh-relay 1.7.0`, `iroh-mdns-address-lookup 0.6.1` | `tls-ring-ml-kem` (`noq::crypto::rustls::X25519MLKEM768`) if AWS build issues; `rust-libp2p 0.57.1` TCP fallback | [02](02-p2p-nat-and-inference-transport.md) · [18](18-pqc-transport-identity-and-storage.md) |
 | **Phase 2 Mobile FFI** | Foreground-first Rust core exposed to Swift & Kotlin with OS network-change hooks | `iroh-ffi`, `uniffi 0.33.0`, iOS `NWPathMonitor`, Android `ConnectivityManager` | `boringtun 0.7.1` C FFI if generic IP tunneling ever needed | [02](02-p2p-nat-and-inference-transport.md) |
 | **Inference Runtime** | Supervised single-model `llama-server` child per active Compute Target (GGUF) | `llama.cpp b13876` (Metal, CUDA 13.5, Vulkan, CPU; ROCm qualified separately) | `llama-cpp-2 0.1.161` in a separate Rust child; `mlx-lm` / `mlx-rs` optional Apple worker | [03](03-inference-runtime-and-vram-preemption.md) |
 | **Hardware Profiling** | Cross-platform inventory + native per-backend probes + `--list-devices` reconciliation | `sysinfo 0.40.5`, `nvml-wrapper 0.13.0`, `objc2-metal`, `objc2-io-kit`, `ash` (Vulkan), AMD SMI | `wgpu 31.0.1` for adapter inventory (no free-VRAM counter) | [03](03-inference-runtime-and-vram-preemption.md) |
@@ -196,3 +196,4 @@ All 7 research tickets are now closed on [map.md](../../.scratch/popcorn-spec/ma
 - [05 · Harness integration and direct Chat Completions](05-harness-mcp-and-openai-surface.md)
 - [16 · Cocore prior art for Popcorn](16-cocore-prior-art.md)
 - [17 · Nehanth/pooled as prior art for Popcorn](17-pooled-prior-art.md)
+- [18 · Post-quantum transport, identity and bounded history](18-pqc-transport-identity-and-storage.md) · [ADR-0002](../adr/0002-pqc-mldsa65-identity-x25519mlkem768-transport-and-batched-history.md)

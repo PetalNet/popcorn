@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR-0002
 ---
 
 # Local Ed25519 Root Identity with Scoped Node Delegations and Roster Leases
