@@ -95,3 +95,13 @@ _Avoid_: Route, proxy endpoint, model alias
 **Capability Canary**:
 A lightweight runtime verification probe executed per model revision and backend configuration to confirm actual support for features such as tool calling or JSON schema before advertising them to Harnesses.
 _Avoid_: Health check, smoke test, model tag
+
+## Model Catalogs
+
+**Model Catalog**:
+A pluggable source of discoverable models—such as the bundled starter catalog, live Hugging Face GGUF search, or a Member- or Collective-subscribed custom manifest—from which Members can install or request models.
+_Avoid_: Model store, registry, hub
+
+**Model Descriptor**:
+The canonical, catalog-agnostic identity of a model revision (pinned content SHA-256, GGUF metadata, size, context limits, and source URLs) used to evaluate Compute Target fit, verify downloads, and broadcast Collective model requests.
+_Avoid_: Model card, model spec, manifest entry
