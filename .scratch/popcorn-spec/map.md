@@ -1,0 +1,39 @@
+# Popcorn Phased Architecture & Product Specification
+
+Labels: `wayfinder:map`
+
+## Destination
+
+A feasibility-backed, phased product and architecture specification for **Popcorn** (ready to hand off to `/to-tickets` and implementation), validating the core P2P, decentralized state, VRAM lifecycle, and Harness integration bets upfront and sequencing the full vision cleanly into **Phase 1** (core cross-platform Rust Node daemon, serverless P2P coordination & history, user-first scheduling/VRAM preemption/disk quotas, direct non-routed 1:1 OpenAI endpoints + CLI/MCP for Harnesses, non-CLI desktop UI), **Phase 2** (network-wide model & model-family request workflow, iOS & Android mobile admin companion app), and **Phase 3** (non-LLM workloads such as image generation, inference-content & model-level security filtering).
+
+## Notes
+
+- **Domain & glossary**: Consult [CONTEXT.md](../../CONTEXT.md) before every ticket and update it inline as new domain terms crystallize.
+- **Skills to consult per ticket**: `grilling` and `domain-modeling` for `grilling` tickets; `research` for `research` tickets; `prototype` for `prototype` tickets.
+- **Tracker**: Local Markdown (`.scratch/popcorn-spec/map.md` and `.scratch/popcorn-spec/issues/NN-<slug>.md`).
+- **Hard invariants locked during charting**:
+  - **Greenfield** repo in `~/Developer/popcorn` (separate from any existing local projects).
+  - **Language & platforms**: Ultra-memory-efficient Rust core running across Linux, macOS, and Windows; supports Apple Silicon (Metal / MLX or llama.cpp), NVIDIA (CUDA), AMD (ROCm/Vulkan), and CPU fallback; mobile companion targets both iOS and Android.
+  - **Zero central control plane / no single admin**: Stateless NAT hole-punching helpers (STUN, libp2p circuit relay, or self-/community-hosted Iroh/DERP-style relays) are acceptable fallbacks behind symmetric NAT/CGNAT or cellular mobile, but hold zero application state or admin authority.
+  - **Invite-only trusted Collectives first**: A single Node may belong to multiple Collectives simultaneously with per-Collective access/priority rules ("shades of gray").
+  - **Reciprocity**: Expose historical contribute-vs-consume metrics across the Collective for social accountability, plus optional local Node-owner priority tuning — no hard credit/token lockouts.
+  - **Never a router**: Explicit 1:1 targeting only. Each peer+model is exposed as its own explicit OpenAI-compatible Chat Completions endpoint (e.g., local loopback port or path-per-peer over P2P tunnel) so arbitrary concurrent Harnesses/clients choose exact Nodes with zero opaque routing.
+  - **User-first hardware respect**: Members always retain full control over their own machines (Quiet Hours, idle/gaming preemption, full VRAM unloading, disk space quotas).
+
+## Decisions so far
+
+<!-- the index: one line per closed ticket, enough to judge relevance, then zoom the link for the detail the ticket holds -->
+
+## Not yet specified
+
+- **Cross-home distributed model sharding**: Whether and how a single model larger than one Node's VRAM could ever be split across multiple Nodes in a Collective (depends on P2P WAN latency/bandwidth findings and runtime architecture).
+- **Peer-to-peer model weight distribution & LAN caching**: Whether Nodes download model weights exclusively from upstream registries (e.g., Hugging Face) or also seed/cache weights directly across Households and Collectives (depends on P2P transport, runtime format, and Phase 2 model request design).
+- **Cross-platform packaging, OS service installation & serverless auto-updates**: Concrete installers (macOS DMG/LaunchAgent, Windows MSI/Service, Linux systemd/AppImage/deb) and signed self-update mechanics without a central control plane (depends on desktop UI stack and onboarding decisions).
+- **Prompt privacy & Node-side observability**: What a Node owner can or cannot inspect/log about incoming Collective inference requests (depends on identity/trust and Phase 3 policy tickets).
+- **Mid-stream preemption recovery & Harness resilience**: Exact client/Harness behavior when a remote Node abruptly preempts an active stream because the owner woke the computer or launched a game (depends on preemption state machine and Harness contract).
+- **Synthetic speed benchmarking vs static VRAM estimation**: Whether Nodes run quick load/tok-s micro-benchmarks per Compute Target to feed richer performance signals to Harnesses beyond static hardware specs (depends on runtime profiling and availability state schema).
+
+## Out of scope
+
+- **Open public internet compute marketplace**: Serving untrusted strangers over the public internet, tokenomics/crypto payments, Sybil resistance, and hostile-operator sandboxing — ruled out by the invite-only trusted Collective trust model.
+- **Automatic opaque inference router**: Any central or local black-box gateway that hides individual Nodes or auto-selects models/peers behind a single shared endpoint — violates Popcorn's core "never a router" invariant.
