@@ -28,7 +28,7 @@ Read and treat these committed files on `main` as binding requirements:
 - **Research-Backed Autonomous Decisions**:
   - Do NOT stop to ask the user routine product, crate, API, or implementation questions.
   - Whenever any new technical question arises (e.g., exact `iroh`, `aws-lc-rs`, FIPS 204 `ml-dsa`, `gpui`, `gpui-kit`, `llama.cpp`, `tray-icon`, `flutter_rust_bridge`, or OS idle/fullscreen API details), run live primary-source online research against official docs/repos/crates first, choose the strongest research-backed default consistent with `spec.md`, document any major trade-off in `docs/adr/`, and continue autonomously.
-  - Only surface external blockers at the end (e.g., signing certificates, paid developer accounts, or unavailable target OS/device SDKs — build and test everything possible locally and ship deterministic CI/build scripts for external targets).
+  - Only pause for user input if truly blocked by something external you cannot solve locally (e.g., signing certificates, paid developer accounts, unavailable target OS/device SDKs, or requesting the remote test machine's SSH host for the Live Two-Machine Pool gate if not yet supplied — build and test everything possible locally first, ship deterministic CI/build scripts for external targets, and ask once cleanly when ready for the remote host).
 
 ## Phase Completion & Verification Gates
 Complete and verify each phase in full before moving to the next:
@@ -54,5 +54,14 @@ Complete and verify each phase in full before moving to the next:
 - Workload-aware preemption verified (45s gentle wake grace for atomic images, unconditional 0s hard reap on fullscreen game / `Stop Now`).
 - Zero-retention volatile-only prompt privacy verified in tests, plus per-Target & per-Collective allowlists/blocklists, resource caps, and the opt-in zero-log local policy classifier hook (`policy_filtered: true`, typed `policy_rejected`).
 
+### 4. Final Live Two-Machine Pool + OpenCode E2E Gate
+- Deploy and run real `popcorn-node` instances on BOTH **this Mac** AND the **remote test machine** (ask the user once for the remote SSH host if not already provided in the prompt, after local Phase 1–3 gates pass).
+- Pool both physical machines into a live **Collective** over real PQC `X25519MLKEM768` + mutual exporter-bound `ML-DSA-65` Iroh transport (redeeming a real 146-byte Invite Ticket / pairing flow, verifying real hardware profiling, model download + SHA-256 verification, and `Capability Canaries`).
+- Run `popcorn opencode export` and hook **`/Users/parker/.opencode/bin/opencode`** (`opencode 1.19.6`) directly into BOTH machines' explicit 1:1 `/e/<binding_id>/v1` endpoints:
+  - Verify live `opencode run` completions against this Mac's Node AND against the remote test machine's Node (zero routing, explicit 1:1 targeting).
+  - Verify live mid-stream preemption (`Stop Now` on the serving Node cleanly evicting VRAM and surfacing a typed interruption without `[DONE]`).
+  - Verify paired signed `Usage Receipts` syncing across both machines, `popcorn availability` / GPUI desktop app (`Home`, `Usage`, `Endpoints`, `Models`) reflecting live multi-machine state, and a live Phase 2 `Model Request` + `Fulfillment Claim` round-trip.
+- Leave both machines cleanly pooled, healthy, and ready for the user to use immediately via `opencode` and the GPUI desktop app.
+
 ## Final Handoff
-Commit clean, atomic milestones on `main` as you progress. When all 3 phases pass all build, test, and Astra Medium review gates, output a concise final summary with exact test results, crate/app run instructions, any newly added ADRs, and any platform-specific artifacts requiring external hardware/signing.
+Commit clean, atomic milestones on `main` as you progress. When all 3 phases and the Live Two-Machine Pool + OpenCode E2E Gate pass all build, test, and Astra Medium review gates, output a concise final summary with exact test results, live pooled Node & OpenCode usage commands, any newly added ADRs, and any platform-specific artifacts requiring external hardware/signing.
