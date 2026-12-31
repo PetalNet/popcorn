@@ -57,3 +57,17 @@ _Avoid_: User profile, handle, account card
 **Invite Ticket**:
 A single-use, expiring out-of-band admission artifact carrying a Collective's genesis hash, bootstrap peer hints, inviter signature, and one-time nonce.
 _Avoid_: Invite link, join token, room code
+
+## Availability & Reciprocity
+
+**Availability Offer**:
+A short-lived, ephemeral readiness advertisement declaring a Node's current Compute Target state, resident or loadable models, queue depth, and Quiet Hours countdown.
+_Avoid_: Heartbeat, status ping, lease
+
+**Usage Receipt**:
+A signed, Collective-scoped accounting record of compute-seconds, token counts, and completion or preemption outcome sealed independently by provider and consumer Nodes without prompt or output content.
+_Avoid_: Invoice, billing record, log entry
+
+**Availability Forecast**:
+A locally computed projection of future Compute Target availability combining declared Quiet Hours with recency-weighted hour-of-week historical observations and explicit coverage confidence.
+_Avoid_: Prediction model, schedule estimate, uptime score
