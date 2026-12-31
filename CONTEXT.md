@@ -85,3 +85,13 @@ _Avoid_: Operating mode, power profile, worker preset
 **Model Storage Quota**:
 A hard Member-defined disk ceiling enforced via upfront byte reservations across downloaded model weights, partial downloads, and auto-fetched runtime binaries, independent of Collective history storage.
 _Avoid_: Cache limit, disk cap, model budget
+
+## Harness & Endpoints
+
+**Endpoint Binding**:
+An immutable local 1:1 loopback mapping to exactly one Collective, Node, Compute Target, and model revision, enforcing explicit targeting with zero automatic routing or silent substitution.
+_Avoid_: Route, proxy endpoint, model alias
+
+**Capability Canary**:
+A lightweight runtime verification probe executed per model revision and backend configuration to confirm actual support for features such as tool calling or JSON schema before advertising them to Harnesses.
+_Avoid_: Health check, smoke test, model tag
