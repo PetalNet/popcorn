@@ -105,3 +105,11 @@ _Avoid_: Model store, registry, hub
 **Model Descriptor**:
 The canonical, catalog-agnostic identity of a model revision (pinned content SHA-256, GGUF metadata, size, context limits, and source URLs) used to evaluate Compute Target fit, verify downloads, and broadcast Collective model requests.
 _Avoid_: Model card, model spec, manifest entry
+
+**Model Request**:
+A signed, Collective-scoped proposal listing a ranked set of canonical Model Descriptors (one model or a distillation/quantization family), a desired hosting Node count, and an expiration window so capable peers can opt in to host it.
+_Avoid_: Model wish, pull request, broadcast order
+
+**Fulfillment Claim**:
+A short-lived, signed soft lease broadcast by a Node upon accepting a Model Request, signaling to the Collective that a download is underway so other Nodes avoid redundant downloads unless their owners explicitly choose to install anyway.
+_Avoid_: Download lock, reservation token, bid
