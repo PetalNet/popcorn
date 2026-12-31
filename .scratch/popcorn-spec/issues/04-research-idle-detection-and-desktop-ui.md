@@ -1,7 +1,7 @@
 # Evaluate cross-platform idle detection and low-memory desktop UI stacks for Rust
 
 Type: research
-Status: open
+Status: resolved
 
 ## Question
 
@@ -14,3 +14,13 @@ Investigate against primary sources:
 2. **Desktop UI + system tray stack paired with a Rust daemon**:
    - Compare Tauri v2, `egui` / `eframe`, `iced`, `Slint`, and native system tray (`tray-icon`) + on-demand local web UI served by the daemon.
    - Compare idle RAM footprint (tray-only vs window open), binary size, macOS/Windows/Linux packaging ergonomics, and whether the UI can exit completely while the daemon stays resident.
+
+## Answer
+
+Run the Rust **Node inside the Member's graphical session** (required for desktop idle/fullscreen signals), require fresh idle evidence before sharing, preempt on renewed activity or GPU pressure, and pair with an **optional native `tray-icon` helper + on-demand local web UI** (evaluating **Slint** as the first self-contained native window alternative).
+
+- **Cross-platform idle detection**: Windows, macOS, and Linux X11 expose elapsed input time directly; Wayland reports idle/resumed events for a configured threshold (`ext-idle-notify-v1`), requiring separate GNOME/KDE fallbacks.
+- **Fullscreen & GPU contention**: Fullscreen and Linux GameMode are strong pause triggers, while windowed games and video editors require GPU utilization checks; where aggregate GPU telemetry cannot distinguish competing apps from Popcorn's own inference, fail safe (disable automatic GPU sharing if the Member requires that guarantee).
+- **UI lifecycle & memory**: Separating the `tray-icon` helper + on-demand local web UI lets the UI exit completely to zero RAM while the Node daemon continues enforcing Quiet Hours and serving Collectives; benchmark real tray-only vs open-window RSS/PSS/`phys_footprint` before locking final memory budgets.
+
+**Full report**: [04-idle-detection-and-desktop-ui.md](../../../docs/research/04-idle-detection-and-desktop-ui.md) (branch `research/idle-detection-and-desktop-ui`).

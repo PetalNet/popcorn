@@ -24,6 +24,12 @@ A feasibility-backed, phased product and architecture specification for **Popcor
 
 <!-- the index: one line per closed ticket, enough to judge relevance, then zoom the link for the detail the ticket holds -->
 
+- [Evaluate serverless P2P state, membership, and availability history](./issues/01-research-serverless-state-and-history.md): Prototype signed, per-Collective event streams with bounded SQLite retention and direct Iroh sync instead of a BFT blockchain so sleeping Nodes record offline and reconcile on return.
+- [Evaluate Rust P2P transport and NAT traversal for streaming inference and mobile admin](./issues/02-research-p2p-nat-and-inference-transport.md): Prototype `iroh 1.7.0` with one bidirectional QUIC stream per explicitly selected Node+model, a relay-disabled Household LAN path, optional self-hosted WAN relays, and foreground-first mobile FFI.
+- [Evaluate embeddable cross-platform inference runtimes, hardware profiling, and fast VRAM unloading](./issues/03-research-inference-runtime-and-vram-preemption.md): Use one supervised, single-model `llama-server` child per active Compute Target (GGUF on Metal/CUDA/Vulkan/CPU), reap it on Member return, and surface interrupted streams rather than promising KV-cache resume.
+- [Evaluate cross-platform idle detection and low-memory desktop UI stacks for Rust](./issues/04-research-idle-detection-and-desktop-ui.md): Run the Rust Node in the Member's graphical session for OS idle/fullscreen/GPU signals, paired with an optional native `tray-icon` helper and on-demand local web UI (Slint as native fallback).
+- [Evaluate Harness integration patterns for non-routed multi-endpoint offloading](./issues/05-research-harness-mcp-and-openai-surface.md): Expose stable CLI and MCP availability tools plus direct 1:1 Chat Completions URLs (`/e/<binding>/v1`), using direct provider targeting in OpenCode and explicit MCP/CLI delegation in Claude Code and Codex CLI.
+
 ## Not yet specified
 
 - **Cross-home distributed model sharding**: Whether and how a single model larger than one Node's VRAM could ever be split across multiple Nodes in a Collective (depends on P2P WAN latency/bandwidth findings and runtime architecture).
