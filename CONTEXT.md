@@ -71,3 +71,17 @@ _Avoid_: Invoice, billing record, log entry
 **Availability Forecast**:
 A locally computed projection of future Compute Target availability combining declared Quiet Hours with recency-weighted hour-of-week historical observations and explicit coverage confidence.
 _Avoid_: Prediction model, schedule estimate, uptime score
+
+## Scheduling & Resource Control
+
+**Quiet Hours**:
+Member-configured recurring time windows during which a Node is off-limits to Collectives, stopping long admissions ahead of the boundary and evicting resident models when the window begins.
+_Avoid_: Blackout window, do-not-disturb, sleep schedule
+
+**Sharing Profile**:
+A per-Compute-Target operating mode (`Auto`, `Dedicated`, or `Manual`) determining whether OS idle, gaming, and power signals gate lending alongside Quiet Hours.
+_Avoid_: Operating mode, power profile, worker preset
+
+**Model Storage Quota**:
+A hard Member-defined disk ceiling enforced via upfront byte reservations across downloaded model weights, partial downloads, and auto-fetched runtime binaries, independent of Collective history storage.
+_Avoid_: Cache limit, disk cap, model budget
