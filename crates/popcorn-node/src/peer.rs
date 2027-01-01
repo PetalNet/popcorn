@@ -199,7 +199,7 @@ impl PopcornNode {
                 let c = c.clone();
                 tokio::spawn(Box::pin(async move {
                     if let Ok(conn) = incoming.await {
-                        let _ = Self(n).session(c, conn, false).await;
+                        let _ = Self(n).session(c, conn, false, None).await;
                     }
                 }));
             }
@@ -209,12 +209,18 @@ impl PopcornNode {
         let c = self.collective(id)?;
         let conn = c
             .endpoint
-            .connect(addr, net::POPCORN_PQ_ALPN)
+            .connect(addr.clone(), net::POPCORN_PQ_ALPN)
             .await
             .map_err(|_| NetError::Transport)?;
-        self.session(c, conn, true).await
+        self.session(c, conn, true, Some(addr)).await
     }
-    async fn session(&self, c: Arc<CollectiveHandle>, conn: Connection, dial: bool) -> Result<()> {
+    async fn session(
+        &self,
+        c: Arc<CollectiveHandle>,
+        conn: Connection,
+        dial: bool,
+        known_addr: Option<EndpointAddr>,
+    ) -> Result<()> {
         let ctx = c.auth(false);
         // Keep FIPS-204's signing scratch space off the nested HTTP / enrollment stack.
         let connection = conn.clone();
@@ -236,6 +242,21 @@ impl PopcornNode {
             ensure(!g.membership.blocked.contains(&id))?;
             g.store
                 .register_delegation(&p.auth.delegation, &g.membership.roster)?;
+            if worker {
+                let remote_addr = EndpointAddr::from(p.conn.remote_id());
+                let next_addr = match (known_addr, g.membership.known_peers.get(&id)) {
+                    (Some(addr), _) => Some(addr),
+                    (None, None) => Some(remote_addr),
+                    (None, Some(old)) if old.id != remote_addr.id => Some(remote_addr),
+                    (None, Some(_)) => None,
+                };
+                if let Some(addr) = next_addr
+                    && g.membership.known_peers.get(&id) != Some(&addr)
+                {
+                    g.membership.known_peers.insert(id, addr);
+                    let _ = c.persist(&g);
+                }
+            }
             if let Some(old) = g.peers.insert(id, p.clone()) {
                 old.auth.close()
             }

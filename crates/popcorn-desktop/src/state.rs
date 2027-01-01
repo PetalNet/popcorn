@@ -27,6 +27,7 @@ pub enum Sheet {
     #[default]
     None,
     QrInvite,
+    PairMobile,
     RequestModel,
     CreateCollective,
     JoinCollective,

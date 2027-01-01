@@ -481,6 +481,60 @@ impl Desktop {
                 };
                 col().child(tabs).child(content)
             }
+            Sheet::PairMobile => {
+                let mut card = col()
+                    .items_center()
+                    .child(title("Pair Mobile App"))
+                    .child(label(
+                        "Scan a 146-byte pairing QR from the Popcorn mobile app.",
+                        p,
+                    ));
+                if let Some(qr) = self.s.qr.as_deref().and_then(valid_pairing).and_then(grid) {
+                    card = card
+                        .child(
+                            row()
+                                .size(px(312.))
+                                .justify_center()
+                                .bg(rgb(0xffffff))
+                                .rounded(px(12.))
+                                .child(qr),
+                        )
+                        .child(label("Pairing code ready · Keep private", p));
+                }
+                card.child(
+                    row()
+                        .flex_wrap()
+                        .justify_center()
+                        .child(primary(
+                            "pair-paste",
+                            "Show Pairing QR from Clipboard",
+                            p,
+                            cx,
+                            |v, cx| {
+                                let code = cx
+                                    .read_from_clipboard()
+                                    .and_then(|c| c.text())
+                                    .map(|s| s.trim().to_owned())
+                                    .filter(|s| valid_pairing(s).is_some());
+                                if let Some(token) = code {
+                                    v.s.qr = Some(token);
+                                    v.motion.notify("Pairing QR ready", ToastKind::Success);
+                                } else {
+                                    v.s.message = "Copy a valid pairing code first.".into();
+                                    v.motion.notify(v.s.message.clone(), ToastKind::Error);
+                                }
+                            },
+                        ))
+                        .child(
+                            button("copy-pair-cmd", "Copy CLI Command", cx, |v, cx| {
+                                copy(cx, "popcorn pair --admin".into());
+                                v.motion
+                                    .notify("Copied: popcorn pair --admin", ToastKind::Success);
+                            })
+                            .bg(p.subcard),
+                        ),
+                )
+            }
             Sheet::None => return div(),
         };
         div()
@@ -530,6 +584,12 @@ impl Desktop {
 pub(super) fn valid_ticket(t: &str) -> Option<QrCommitment> {
     QrCommitment::from_token(t).ok().filter(|q| {
         q.purpose == popcorn_pqc::QrPurpose::InviteTicket
+            && q.expires_at_unix > chrono::Utc::now().timestamp() as u64
+    })
+}
+fn valid_pairing(t: &str) -> Option<QrCommitment> {
+    QrCommitment::from_token(t).ok().filter(|q| {
+        q.purpose != popcorn_pqc::QrPurpose::InviteTicket
             && q.expires_at_unix > chrono::Utc::now().timestamp() as u64
     })
 }

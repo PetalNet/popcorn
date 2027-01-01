@@ -58,7 +58,14 @@ fn overlaps(a: &state::Target, b: &state::Target) -> bool {
     a.member_targets.contains(&b.info.id) || b.member_targets.contains(&a.info.id)
 }
 
-fn check_admission(t: &state::Target, kind: WorkloadKind) -> Result<()> {
+fn check_admission(t: &state::Target, kind: WorkloadKind, is_guest: bool) -> Result<()> {
+    if !is_guest {
+        return if t.evaluator.stop_now || t.evaluator.is_paused() {
+            Err(Deny(Code::NodePreempted))
+        } else {
+            Ok(())
+        };
+    }
     let estimate = kind.default_gentle_wake_grace_seconds();
     match t.evaluator.schedule.can_admit_at_tz(Local::now(), estimate) {
         Err("quiet_hours") => Err(Deny(Code::QuietHours)),
@@ -441,7 +448,7 @@ impl PopcornNode {
                 requester.clone(),
             )
             .await?;
-        let worker = self.worker(&install, b, &body, &audio)?;
+        let worker = self.worker(&install, b, &body, &audio, guest.is_some())?;
         let cold = worker.capabilities().is_none();
         let startup = async {
             if cold {
@@ -558,12 +565,13 @@ impl PopcornNode {
         guest: Option<MemberId>,
         requester: String,
     ) -> Result<Permit> {
+        let is_guest = guest.is_some();
         let id = &req.request_id;
         let wake = {
             let mut s = self.lock();
             let priority = s.db.priority()?.unwrap_or_default();
             let t = s.targets.get_mut(&b.target_id).ok_or(Missing)?;
-            check_admission(t, b.workload_kind)?;
+            check_admission(t, b.workload_kind, is_guest)?;
             if t.run.as_ref().is_some_and(|r| {
                 r.binding.model_sha256 != b.model_sha256
                     || r.binding.model_revision != b.model_revision
@@ -596,7 +604,7 @@ impl PopcornNode {
             {
                 let mut s = self.lock();
                 let t = s.targets.get_mut(&b.target_id).ok_or(Missing)?;
-                check_admission(t, b.workload_kind)?;
+                check_admission(t, b.workload_kind, is_guest)?;
                 if t.gate.running().is_some_and(|v| &v.request_id == id) {
                     t.run = Some(Run {
                         binding: b.clone(),
@@ -619,6 +627,7 @@ impl PopcornNode {
         b: &EndpointBinding,
         body: &Value,
         audio: &[u8],
+        is_guest: bool,
     ) -> Result<rt::WorkerSupervisor> {
         let mut s = self.lock();
         if s.db.resolve_binding(&b.binding_id)?.is_none() {
@@ -632,7 +641,7 @@ impl PopcornNode {
             audio,
         )?;
         let t = s.targets.get(&i.target).ok_or(Missing)?;
-        check_admission(t, b.workload_kind)?;
+        check_admission(t, b.workload_kind, is_guest)?;
         // Check every member before evicting any idle worker.
         let mut evict = Vec::new();
         for other in s.targets.values().filter(|other| overlaps(t, other)) {
@@ -941,7 +950,7 @@ mod multi_gpu_tests {
         let (single, a) = binding(&node, "cuda-0");
         let (_, b) = binding(&node, "cuda-1");
         let (combined, c) = binding(&node, "cuda-combined");
-        let idle = node.worker(&single, &a, &json!({}), &[]).unwrap();
+        let idle = node.worker(&single, &a, &json!({}), &[], false).unwrap();
         let generation = idle.load_gen();
         node.lock().targets.get_mut(&b.target_id).unwrap().run = Some(Run {
             binding: b.clone(),
@@ -950,18 +959,41 @@ mod multi_gpu_tests {
             tokens: 0,
         });
         assert!(matches!(
-            node.worker(&combined, &c, &json!({}), &[]),
+            node.worker(&combined, &c, &json!({}), &[], false),
             Err(Deny(Code::QueueFull))
         ));
         assert_eq!(idle.load_gen(), generation);
         node.lock().targets.get_mut(&b.target_id).unwrap().run = None;
-        let shared = node.worker(&combined, &c, &json!({}), &[]).unwrap();
+        let shared = node.worker(&combined, &c, &json!({}), &[], false).unwrap();
         assert!(idle.load_gen() > generation);
         assert!(node.lock().targets[&a.target_id].worker.is_none());
         let generation = shared.load_gen();
-        node.worker(&single, &a, &json!({}), &[]).unwrap();
+        node.worker(&single, &a, &json!({}), &[], false).unwrap();
         assert!(shared.load_gen() > generation);
         assert!(node.lock().targets[&c.target_id].worker.is_none());
+        node.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn owner_local_bypasses_auto_idle_gating_while_guest_is_preempted() {
+        let dir = tempfile::tempdir().unwrap();
+        let node = gpu_node(dir.path(), 1).await;
+        {
+            let mut s = node.lock();
+            let t = s.targets.get_mut(&ComputeTargetId::from("cuda-0")).unwrap();
+            t.eligible = false;
+            t.evaluator.stop_now = false;
+            assert!(check_admission(t, ChatCompletions, false).is_ok());
+            assert!(matches!(
+                check_admission(t, ChatCompletions, true),
+                Err(Deny(Code::NodePreempted))
+            ));
+            t.evaluator.stop_now = true;
+            assert!(matches!(
+                check_admission(t, ChatCompletions, false),
+                Err(Deny(Code::NodePreempted))
+            ));
+        }
         node.shutdown().await;
     }
 }

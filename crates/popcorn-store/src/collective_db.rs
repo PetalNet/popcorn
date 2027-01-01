@@ -96,6 +96,19 @@ impl CollectiveStore {
         }
         Ok(())
     }
+    pub fn delegations(&self) -> Result<Vec<NodeDelegation>> {
+        let mut stmt = self
+            .db
+            .prepare("SELECT body FROM delegations ORDER BY serial DESC")?;
+        let rows = stmt.query_map([], |r| r.get::<_, Vec<u8>>(0))?;
+        let mut out = Vec::new();
+        for row in rows {
+            if let Ok(d) = decode_record::<NodeDelegation>(&row?) {
+                out.push(d);
+            }
+        }
+        Ok(out)
+    }
     pub fn record_revocation(&self, r: &NodeDelegationRevocation, roster: &Roster) -> Result<()> {
         self.check_roster(roster)?;
         r.verify(roster)?;

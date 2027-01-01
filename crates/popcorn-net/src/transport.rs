@@ -27,16 +27,17 @@ pub async fn bind_pqc_endpoint(cfg: PqcEndpointConfig) -> NetResult<Endpoint> {
         .max_concurrent_uni_streams(0u32.into())
         .datagram_receive_buffer_size(None)
         .build();
-    let mut builder = Endpoint::builder(presets::Minimal)
-        .crypto_provider(pqc_crypto_provider())
-        .secret_key(cfg.secret_key)
-        .alpns(cfg.alpns)
-        .transport_config(transport)
-        .max_tls_tickets(0)
-        .keylog(false);
-    if matches!(cfg.relay_mode, RelayMode::Disabled) {
-        builder = builder.portmapper_config(PortmapperConfig::Disabled);
+    let mut builder = if matches!(cfg.relay_mode, RelayMode::Disabled) {
+        Endpoint::builder(presets::Minimal).portmapper_config(PortmapperConfig::Disabled)
+    } else {
+        Endpoint::builder(presets::N0)
     }
+    .crypto_provider(pqc_crypto_provider())
+    .secret_key(cfg.secret_key)
+    .alpns(cfg.alpns)
+    .transport_config(transport)
+    .max_tls_tickets(0)
+    .keylog(false);
     if cfg.enable_mdns_lan {
         builder = builder.address_lookup(MdnsAddressLookup::builder());
     }

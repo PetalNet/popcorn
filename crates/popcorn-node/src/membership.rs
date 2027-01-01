@@ -57,6 +57,8 @@ pub(crate) struct Membership {
     pub requests: BTreeSet<RequestId>,
     pub intents: BTreeMap<String, i64>,
     #[serde(default)]
+    pub known_peers: BTreeMap<NodeId, EndpointAddr>,
+    #[serde(default)]
     vote: Option<String>,
     keys: Keys,
 }
@@ -277,6 +279,7 @@ impl PopcornNode {
             blocked: Default::default(),
             requests: Default::default(),
             intents: Default::default(),
+            known_peers: Default::default(),
         };
         if pinned {
             let mut store = db::CollectiveStore::open(
@@ -342,6 +345,20 @@ impl PopcornNode {
         ensure(store.roster(m.roster.revision)? == m.roster)?;
         store.register_delegation(&m.delegation, &m.roster)?;
         store.set_local_writer(m.delegation.body.node_id, m.delegation.body.stream_epoch);
+        let mut m = m;
+        let own_node = m.delegation.body.node_id;
+        if let Ok(delegations) = store.delegations() {
+            for d in delegations {
+                if d.body.scope == DelegationScope::Worker && d.body.node_id != own_node {
+                    let raw = d.body.wan_endpoint_id.unwrap_or(d.body.lan_endpoint_id);
+                    if let Ok(eid) = iroh::EndpointId::from_bytes(&raw) {
+                        m.known_peers
+                            .entry(d.body.node_id)
+                            .or_insert_with(|| EndpointAddr::from(eid));
+                    }
+                }
+            }
+        }
         let lan = if self.config().household_lan && m.delegation.body.wan_endpoint_id.is_some() {
             Some(Arc::new(
                 net::bind_household_lan_endpoint(SecretKey::from_bytes(&m.keys.lan)).await?,
@@ -624,6 +641,7 @@ impl PopcornNode {
             blocked: Default::default(),
             requests: Default::default(),
             intents: Default::default(),
+            known_peers: Default::default(),
         };
         self.attach(m, endpoint, true).await?;
         self.connect_peer(id, peer).await?;

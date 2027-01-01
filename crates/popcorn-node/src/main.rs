@@ -18,6 +18,8 @@ struct Args {
     #[arg(long)]
     no_mdns: bool,
     #[arg(long)]
+    no_relay: bool,
+    #[arg(long)]
     enable_classifier: bool,
     #[arg(long, default_value = "http://127.0.0.1:7411/classify")]
     classifier_url: String,
@@ -46,6 +48,11 @@ async fn main() -> anyhow::Result<()> {
         node_alias: args.node_alias.unwrap_or(defaults.node_alias),
         p2p_bind_addr: args.p2p_port.map(|p| ([0, 0, 0, 0], p).into()),
         enable_mdns_lan: !args.no_mdns,
+        relay_mode: if args.no_relay {
+            RelayMode::Disabled
+        } else {
+            RelayMode::Default
+        },
         sharing_profile_override: args
             .sharing_profile
             .map(|p| serde_json::from_value(serde_json::Value::String(p)))

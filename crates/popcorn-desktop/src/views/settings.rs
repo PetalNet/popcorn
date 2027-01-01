@@ -230,7 +230,14 @@ impl Desktop {
                             .child(hardware_tile(&d.targets_summary, p))
                             .child(d.targets_summary.clone())
                             .child(space())
-                            .child(label(format!("Autostart · {autostart}"), p)),
+                            .child(label(format!("Autostart · {autostart}"), p))
+                            .child(
+                                button("pair-mobile", "Pair Mobile App", cx, |v, _| {
+                                    v.s.qr = None;
+                                    v.s.sheet = Sheet::PairMobile;
+                                })
+                                .bg(p.key),
+                            ),
                     ),
             )
             .child(

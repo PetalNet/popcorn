@@ -498,22 +498,28 @@ impl PopcornNode {
             if !allowed {
                 t.wake.notify_waiters()
             }
+            let explicit_stop = t.evaluator.stop_now || t.evaluator.is_paused();
+            let own_running = t.gate.running().is_some_and(|a| a.is_own_node);
             if let Some((_, worker)) = &t.worker {
-                match decision.urgency {
-                    rt::PreemptionUrgency::ImmediateHardReap { reason } => {
-                        worker.stop(if reason == "quiet_hours" {
-                            Code::QuietHours
-                        } else {
-                            Code::NodePreempted
-                        })
+                if own_running && !explicit_stop {
+                    worker.set_admitting(true);
+                } else {
+                    match decision.urgency {
+                        rt::PreemptionUrgency::ImmediateHardReap { reason } => {
+                            worker.stop(if reason == "quiet_hours" {
+                                Code::QuietHours
+                            } else {
+                                Code::NodePreempted
+                            })
+                        }
+                        rt::PreemptionUrgency::GentleWake { grace_secs } => {
+                            let w = worker.clone();
+                            tokio::spawn(async move {
+                                w.preempt_gentle(grace_secs).await;
+                            });
+                        }
+                        _ => worker.set_admitting(allowed),
                     }
-                    rt::PreemptionUrgency::GentleWake { grace_secs } => {
-                        let w = worker.clone();
-                        tokio::spawn(async move {
-                            w.preempt_gentle(grace_secs).await;
-                        });
-                    }
-                    _ => worker.set_admitting(allowed),
                 }
             }
         }
@@ -644,6 +650,50 @@ impl PopcornNode {
                 for c in n.groups() {
                     if n.publish(&c).await.is_err() {
                         tracing::warn!("offer refresh failed")
+                    }
+                }
+            }
+        });
+        let weak = Arc::downgrade(&self.0);
+        let mut stop = self.0.shutdown.subscribe();
+        tokio::spawn(async move {
+            let inflight: Arc<Mutex<BTreeSet<(CollectiveId, NodeId)>>> = Default::default();
+            let mut delay = Duration::from_secs(2);
+            loop {
+                tokio::select! {
+                    _ = stop.changed() => break,
+                    _ = sleep(delay) => {}
+                }
+                delay = Duration::from_secs(15);
+                let Some(inner) = weak.upgrade() else { break };
+                let n = Self(inner);
+                for c in n.groups() {
+                    let targets: Vec<_> = {
+                        let g = c.lock();
+                        let own = c.node_id();
+                        g.membership
+                            .known_peers
+                            .iter()
+                            .filter(|(nid, _)| {
+                                **nid != own
+                                    && !g.peers.contains_key(*nid)
+                                    && !g.membership.blocked.contains(*nid)
+                            })
+                            .map(|(nid, addr)| (*nid, addr.clone()))
+                            .collect()
+                    };
+                    for (nid, addr) in targets {
+                        let key = (c.id, nid);
+                        if !inflight.lock().unwrap().insert(key) {
+                            continue;
+                        }
+                        let (node, inflight) = (n.clone(), inflight.clone());
+                        tokio::spawn(async move {
+                            let _ =
+                                timeout(Duration::from_secs(12), node.connect_peer(key.0, addr))
+                                    .await;
+                            inflight.lock().unwrap().remove(&key);
+                        });
                     }
                 }
             }
