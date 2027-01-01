@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Popcorn" Manufacturer="Popcorn Contributors"
+           Version="$(var.Version)" Language="1033" Scope="perUser"
+           UpgradeCode="05C50376-C470-4BAD-AD27-79896E7E364B">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Popcorn is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsDir" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Popcorn">
+          <Component Id="Desktop" Guid="3083833B-546D-4029-AC7F-83CC04A62311">
+            <File Id="DesktopExe" Source="$(var.BinDir)\popcorn-desktop.exe" />
+            <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="Popcorn"
+                      Target="[#DesktopExe]" WorkingDirectory="INSTALLFOLDER" />
+            <RegistryValue Root="HKCU" Key="Software\Popcorn" Name="Desktop"
+                           Type="string" Value="[#DesktopExe]" KeyPath="yes" />
+            <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
+            <RemoveFolder Id="RemoveProgramsDir" Directory="ProgramsDir" On="uninstall" />
+          </Component>
+          <Component Id="Node" Guid="40DD9FFF-F4D4-4AD1-AB0C-92E31845D08C">
+            <File Id="NodeExe" Source="$(var.BinDir)\popcorn-node.exe" />
+            <!-- Run at interactive logon so idle and notification APIs see the desktop. -->
+            <RegistryValue Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Run"
+                           Name="PopcornNode" Type="string" Value="&quot;[#NodeExe]&quot;" KeyPath="yes" />
+          </Component>
+          <Component Id="CLI" Guid="E416B5DE-2918-4F63-A4A2-8568BD98D635">
+            <File Id="CliExe" Source="$(var.BinDir)\popcorn.exe" />
+            <RegistryValue Root="HKCU" Key="Software\Popcorn" Name="CLI"
+                           Type="string" Value="[#CliExe]" KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <Feature Id="Popcorn" Title="Popcorn" Level="1">
+      <ComponentRef Id="Desktop" />
+      <ComponentRef Id="Node" />
+      <ComponentRef Id="CLI" />
+    </Feature>
+  </Package>
+</Wix>

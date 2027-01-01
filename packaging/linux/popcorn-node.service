@@ -1,0 +1,18 @@
+[Unit]
+Description=Popcorn Node
+PartOf=graphical-session.target
+After=graphical-session.target
+# Avoid the target's implicit reverse ordering when it Wants this service.
+DefaultDependencies=no
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+Type=simple
+Environment=POPCORN_SESSION_MODE=graphical
+ExecStart=/usr/bin/popcorn-node
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key><string>ai.popcorn.desktop</string>
+    <key>CFBundleName</key><string>Popcorn</string>
+    <key>CFBundleDisplayName</key><string>Popcorn</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleExecutable</key><string>popcorn-desktop</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>CFBundleShortVersionString</key><string>0.1.0</string>
+    <key>CFBundleVersion</key><string>0.1.0</string>
+    <key>LSUIElement</key><false/>
+    <key>LSMinimumSystemVersion</key><string>12.0</string>
+    <key>LSArchitecturePriority</key>
+    <array><string>arm64</string><string>x86_64</string></array>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Popcorn uses mDNS to discover nearby Nodes in your Household on the local network.</string>
+    <key>NSBonjourServices</key>
+    <array><string>_irohv1._udp</string></array>
+</dict>
+</plist>

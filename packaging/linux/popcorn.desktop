@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Popcorn
+Comment=Manage local inference and sharing with your Collectives
+Exec=popcorn-desktop
+Icon=popcorn
+Terminal=false
+Categories=Utility;
