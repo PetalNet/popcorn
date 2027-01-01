@@ -67,8 +67,90 @@ fn capacity_fit(m: &ModelDescriptor, gpu: &crate::state::GpuTarget) -> Option<&'
         },
     )
 }
+fn extract_repo(m: &Value, id: &str) -> String {
+    let mut parts = id.split('/');
+    if let (Some(owner), Some(repo), Some(_)) = (parts.next(), parts.next(), parts.next())
+        && !owner.is_empty()
+        && !repo.is_empty()
+    {
+        return format!("{owner}/{repo}");
+    }
+    if let Some(url) = m["source_urls"]
+        .as_array()
+        .and_then(|a| a.first())
+        .and_then(Value::as_str)
+        && let Some(rest) = url.strip_prefix("https://huggingface.co/")
+    {
+        let mut segs = rest.split('/');
+        if let (Some(owner), Some(repo)) = (segs.next(), segs.next())
+            && !owner.is_empty()
+            && !repo.is_empty()
+        {
+            return format!("{owner}/{repo}");
+        }
+    }
+    String::new()
+}
+
+fn trust_label(m: &Value, repo: &str) -> String {
+    let tags = m["tags"].as_array();
+    if tags.is_some_and(|t| t.iter().any(|v| v == "hf-official")) {
+        return "Official".into();
+    }
+    if tags.is_some_and(|t| t.iter().any(|v| v == "hf-trusted")) {
+        return "Trusted".into();
+    }
+    let owner = repo.split('/').next().unwrap_or_default();
+    if [
+        "qwen",
+        "meta-llama",
+        "google",
+        "mistralai",
+        "deepseek-ai",
+        "microsoft",
+        "allenai",
+        "ibm-granite",
+        "zai-org",
+        "moonshotai",
+        "openai",
+        "nvidia",
+        "cohereforai",
+        "huggingfacetb",
+        "liquidai",
+        "nomic-ai",
+        "baai",
+        "jinaai",
+        "black-forest-labs",
+        "stabilityai",
+        "stable-diffusion-v1-5",
+        "ggerganov",
+        "ggml-org",
+    ]
+    .iter()
+    .any(|o| owner.eq_ignore_ascii_case(o))
+    {
+        return "Official".into();
+    }
+    if [
+        "bartowski",
+        "unsloth",
+        "lmstudio-community",
+        "mradermacher",
+        "thebloke",
+        "maziyarpanahi",
+    ]
+    .iter()
+    .any(|o| owner.eq_ignore_ascii_case(o))
+    {
+        return "Trusted".into();
+    }
+    String::new()
+}
+
 pub fn model(m: &Value, policies: &Value, targets: &[crate::state::GpuTarget]) -> Model {
     let id = m["id"].as_str().unwrap_or_default();
+    let repo = extract_repo(m, id);
+    let trust = trust_label(m, &repo);
     let catalog = match serde_json::from_value::<ModelCatalogOrigin>(m["catalog_origin"].clone()) {
         Ok(ModelCatalogOrigin::BundledStarter) => "Starter",
         Ok(ModelCatalogOrigin::HuggingFace) => "Hugging Face",
@@ -121,6 +203,8 @@ pub fn model(m: &Value, policies: &Value, targets: &[crate::state::GpuTarget]) -
         id: id.into(),
         name: m["name"].as_str().unwrap_or(id).into(),
         catalog: catalog.into(),
+        repo,
+        trust,
         per_target,
         fit: m["fit"].as_str().unwrap_or_default().into(),
         size_gb: m["size_bytes"].as_u64().unwrap_or_default() as f32 / 1e9,

@@ -195,6 +195,8 @@ pub struct AvailabilityOffer {
     pub node_id: NodeId,
     pub target_id: ComputeTargetId,
     pub target_label: String,
+    #[serde(default)]
+    pub available_vram_bytes: u64,
     pub workload_kind: WorkloadKind,
     pub state: AvailabilityState,
     pub models: Vec<OfferedModel>,
@@ -630,6 +632,7 @@ mod tests {
             node_id: NodeId([2; 48]),
             target_id: ComputeTargetId::new("gpu"),
             target_label: "GPU".into(),
+            available_vram_bytes: 0,
             workload_kind: WorkloadKind::ChatCompletions,
             state: AvailabilityState::Busy,
             models: vec![OfferedModel {

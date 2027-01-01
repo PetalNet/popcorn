@@ -72,7 +72,7 @@ pub enum Command {
     InstallUpdate(String, String),
     TestEndpoint(String),
     Confirm(String, String, bool),
-    Catalog(usize, String),
+    Catalog(usize, String, String),
     Install(String, Box<popcorn_core::ModelDescriptor>),
     Propose(String, Box<popcorn_core::ModelDescriptor>),
     Quiet(u16, u16),
@@ -119,6 +119,7 @@ pub struct Run {
 pub struct PeerInfo {
     pub node_alias: String,
     pub target_label: String,
+    pub available_vram_gb: f32,
     pub state: String,
     pub model_count: usize,
 }
@@ -260,6 +261,52 @@ impl InstalledModel {
         self.model_id == m.id || (!self.sha256.is_empty() && self.sha256 == m.sha256)
     }
 }
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum ModelSort {
+    #[default]
+    Downloads,
+    Official,
+    Likes,
+    Newest,
+    FitsBest,
+    Smallest,
+}
+impl ModelSort {
+    pub const ALL: [Self; 6] = [
+        Self::Downloads,
+        Self::Official,
+        Self::Likes,
+        Self::Newest,
+        Self::FitsBest,
+        Self::Smallest,
+    ];
+    pub const LOCAL: [Self; 3] = [Self::FitsBest, Self::Smallest, Self::Official];
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Downloads => "Popular",
+            Self::Official => "Official",
+            Self::Likes => "Most Liked",
+            Self::Newest => "Newest",
+            Self::FitsBest => "Best Fit",
+            Self::Smallest => "Smallest",
+        }
+    }
+    pub fn api_key(self) -> &'static str {
+        match self {
+            Self::Downloads => "downloads",
+            Self::Official => "official",
+            Self::Likes => "likes",
+            Self::Newest => "newest",
+            Self::FitsBest | Self::Smallest => "downloads",
+        }
+    }
+    pub fn is_remote(self) -> bool {
+        matches!(
+            self,
+            Self::Downloads | Self::Official | Self::Likes | Self::Newest
+        )
+    }
+}
 #[derive(Default, Clone)]
 pub struct Model {
     pub sha256: String,
@@ -272,6 +319,8 @@ pub struct Model {
     pub id: String,
     pub per_target: BTreeMap<String, (String, String)>,
     pub catalog: String,
+    pub repo: String,
+    pub trust: String,
     pub name: String,
     pub fit: String,
 }
@@ -308,6 +357,8 @@ pub struct State {
     pub limit: usize,
     pub catalog: usize,
     pub target: usize,
+    pub model_sort: ModelSort,
+    pub hf_query: String,
     pub extra: [Vec<Model>; 2],
     pub update: crate::services::UpdateState,
     pub later: bool,

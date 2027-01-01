@@ -386,7 +386,7 @@ impl Desktop {
                 }
                 self.s.group_busy = true;
             }
-            Command::Catalog(1, _) => {
+            Command::Catalog(1, _, _) => {
                 if self.s.searching {
                     return;
                 }
@@ -394,7 +394,7 @@ impl Desktop {
                 self.s.extra[0].clear();
                 self.s.searched = false;
             }
-            Command::Catalog(2, _) | Command::ImportLocal(..) => {
+            Command::Catalog(2, _, _) | Command::ImportLocal(..) => {
                 if self.s.importing {
                     return;
                 }
@@ -619,7 +619,7 @@ impl Desktop {
                     .downloading
                     .remove(&cmd.download_id().unwrap_or_default());
                 match cmd {
-                    Command::Catalog(1, _) => self.s.searching = false,
+                    Command::Catalog(1, _, _) => self.s.searching = false,
                     Command::Catalog(..) | Command::ImportLocal(..) => self.s.importing = false,
                     Command::Invite(_, _, generation) => {
                         if generation != self.s.invite_generation {

@@ -87,11 +87,15 @@ impl Desktop {
             }
             self.send(Command::ImportLocal(self.s.target_id().into(), value));
         } else {
-            if index == 1 && self.s.sheet == Sheet::RequestModel && !self.s.searching {
-                self.selection = None;
-                self.fill_catalog[0] = Some(value.clone());
+            if index == 1 {
+                self.s.hf_query = value.clone();
+                if self.s.sheet == Sheet::RequestModel && !self.s.searching {
+                    self.selection = None;
+                    self.fill_catalog[0] = Some(value.clone());
+                }
             }
-            self.send(Command::Catalog(index, value));
+            let sort = self.s.model_sort.api_key().to_owned();
+            self.send(Command::Catalog(index, value, sort));
         }
     }
     fn browse(&self, cx: &mut Cx) {
@@ -113,6 +117,34 @@ impl Desktop {
         })
         .detach();
     }
+    pub(super) fn sort_bar(&self, id: &'static str, remote: bool, p: Palette, cx: &Cx) -> Div {
+        let options: &[ModelSort] = if remote {
+            &ModelSort::ALL
+        } else {
+            &ModelSort::LOCAL
+        };
+        row()
+            .flex_wrap()
+            .gap(px(4.))
+            .child(label("Sort by", p))
+            .children(options.iter().copied().enumerate().map(|(i, sort)| {
+                chip(
+                    (id, i),
+                    sort.label(),
+                    self.s.model_sort == sort,
+                    p,
+                    cx,
+                    move |v, _| {
+                        v.s.model_sort = sort;
+                        if remote && sort.is_remote() && !v.s.hf_query.is_empty() && !v.s.searching
+                        {
+                            let q = v.s.hf_query.clone();
+                            v.load_catalog(1, q);
+                        }
+                    },
+                )
+            }))
+    }
     pub(super) fn model_list(&self, index: usize, p: Palette, cx: &Cx) -> Div {
         let target = self
             .s
@@ -131,12 +163,15 @@ impl Desktop {
         } else {
             self.s.extra[index - 1].iter().collect()
         };
-        entries.sort_by_key(|m| match fit(m, &target) {
-            "Great Fit" => 0,
-            "Tight Fit" => 1,
-            "Won't Fit" => 3,
-            _ => 2,
-        });
+        let sort = if index == 0
+            && self.s.model_sort.is_remote()
+            && self.s.model_sort != ModelSort::Official
+        {
+            ModelSort::FitsBest
+        } else {
+            self.s.model_sort
+        };
+        sort_models(&mut entries, sort, &target);
         let mut list = col();
         for (i, m) in entries.into_iter().enumerate() {
             let large = fit(m, &target) == "Won't Fit";
@@ -156,6 +191,11 @@ impl Desktop {
             } else {
                 format!(" · {} token context", m.context_length)
             };
+            let repo = if m.repo.is_empty() {
+                String::new()
+            } else {
+                format!("{} · ", m.repo)
+            };
             let mut entry = row()
                 .flex_wrap()
                 .when(i > 0, |r| r.border_t_1().border_color(p.line).pt(px(12.)))
@@ -173,10 +213,11 @@ impl Desktop {
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .child(friendly(&m.name, "Catalog model")),
                                 )
+                                .when_some(trust_badge(m, p), |r, b| r.child(b))
                                 .child(badge),
                         )
                         .child(label(
-                            format!("{}{context} · {}", model_size(m.size_gb), m.workload),
+                            format!("{repo}{}{context} · {}", model_size(m.size_gb), m.workload),
                             p,
                         )),
                 );
@@ -307,22 +348,7 @@ impl Desktop {
         for (i, r) in self.s.data.requests.iter().enumerate() {
             let id = r.id.clone();
             let full = r.full();
-            let mut entry = row().flex_wrap().child(
-                col()
-                    .gap_0()
-                    .flex_1()
-                    .child(friendly(&r.model, "Requested model"))
-                    .child(label(
-                        format!("{} of {} computers ready", r.claims, r.desired),
-                        p,
-                    )),
-            );
-            let candidate = r.candidates.first();
-            let key = candidate.map_or_else(
-                || (String::new(), r.id.clone()),
-                |c| (self.s.target_id().to_owned(), c.id.clone()),
-            );
-            if let Some(g) = self
+            let group = self
                 .s
                 .data
                 .collectives
@@ -330,8 +356,49 @@ impl Desktop {
                 .find(|g| g.id == r.collective_id)
                 .or_else(|| {
                     (self.s.data.collectives.len() == 1).then(|| &self.s.data.collectives[0])
+                });
+            let candidate = r.candidates.first();
+            let req_size_gb = candidate
+                .map(|c| c.size_bytes as f32 / 1e9)
+                .or_else(|| {
+                    self.s
+                        .data
+                        .models
+                        .iter()
+                        .find(|m| m.id == r.model || m.name == r.model)
+                        .map(|m| m.size_gb)
                 })
-            {
+                .unwrap_or(0.);
+            let req_model = self
+                .s
+                .data
+                .models
+                .iter()
+                .find(|m| m.id == r.model || m.name == r.model);
+            let mut entry = row().flex_wrap().child(
+                col()
+                    .gap(px(3.))
+                    .flex_1()
+                    .child(friendly(&r.model, "Requested model"))
+                    .child(
+                        row()
+                            .flex_wrap()
+                            .gap(px(6.))
+                            .child(label(
+                                format!("{} of {} computers ready", r.claims, r.desired),
+                                p,
+                            ))
+                            .when_some(
+                                self.nodes_badge(req_size_gb, req_model, group, p),
+                                |r, b| r.child(b),
+                            ),
+                    ),
+            );
+            let key = candidate.map_or_else(
+                || (String::new(), r.id.clone()),
+                |c| (self.s.target_id().to_owned(), c.id.clone()),
+            );
+            if let Some(g) = group {
                 entry = entry.child(label(g.name.clone(), p));
             }
             if let Some(c) = candidate {
@@ -432,21 +499,23 @@ impl Desktop {
                     ),
             );
             if index == 1 {
-                add = add.child(
-                    row().flex_wrap().children(
-                        ["Qwen", "Llama", "Gemma", "DeepSeek"]
-                            .into_iter()
-                            .enumerate()
-                            .map(|(i, q)| {
-                                chip(("quick-search", i), q, false, p, cx, move |v, _| {
-                                    if !v.s.searching {
-                                        v.fill_catalog[0] = Some(q.into());
-                                        v.load_catalog(1, q.into());
-                                    }
-                                })
-                            }),
-                    ),
-                );
+                add = add
+                    .child(
+                        row().flex_wrap().children(
+                            ["Qwen", "Llama", "Gemma", "DeepSeek"]
+                                .into_iter()
+                                .enumerate()
+                                .map(|(i, q)| {
+                                    chip(("quick-search", i), q, false, p, cx, move |v, _| {
+                                        if !v.s.searching {
+                                            v.fill_catalog[0] = Some(q.into());
+                                            v.load_catalog(1, q.into());
+                                        }
+                                    })
+                                }),
+                        ),
+                    )
+                    .child(self.sort_bar("hf-sort", true, p, cx));
                 if self.s.searching {
                     add = add.child(label("Searching…", p));
                 } else if self.s.searched && self.s.extra[0].is_empty() {
@@ -455,6 +524,8 @@ impl Desktop {
             } else if self.s.importing {
                 add = add.child(label("Importing…", p));
             }
+        } else {
+            add = add.child(self.sort_bar("starter-sort", false, p, cx));
         }
         col()
             .child(self.quota(p))
@@ -477,6 +548,63 @@ impl Desktop {
             .child(title("Add Models"))
             .child(add.child(self.model_list(index, p, cx)))
     }
+    pub(super) fn supported_nodes(
+        &self,
+        size_gb: f32,
+        model: Option<&Model>,
+        collective: Option<&Collective>,
+    ) -> Vec<String> {
+        let mut nodes = Vec::new();
+        let local_fits = if let Some(m) = model {
+            self.s
+                .data
+                .targets
+                .iter()
+                .any(|t| matches!(fit(m, &t.id), "Great Fit" | "Tight Fit"))
+        } else if size_gb > 0. {
+            self.s
+                .data
+                .targets
+                .iter()
+                .any(|t| (t.vram_gb - t.reserve_gb).max(0.) >= size_gb * 1.15)
+        } else {
+            false
+        };
+        if local_fits {
+            nodes.push(friendly(&self.s.node().name, "This computer"));
+        }
+        if let Some(g) = collective {
+            let mut by_peer = std::collections::BTreeMap::<String, f32>::new();
+            for peer in &g.peers {
+                let entry = by_peer.entry(peer.node_alias.clone()).or_insert(0.);
+                *entry = entry.max(peer.available_vram_gb);
+            }
+            for (alias, avail) in by_peer {
+                if avail > 0. && size_gb > 0. && size_gb * 1.15 <= avail && !nodes.contains(&alias)
+                {
+                    nodes.push(alias);
+                }
+            }
+        }
+        nodes
+    }
+    pub(super) fn nodes_badge(
+        &self,
+        size_gb: f32,
+        model: Option<&Model>,
+        collective: Option<&Collective>,
+        p: Palette,
+    ) -> Option<Div> {
+        if size_gb <= 0. && model.is_none() {
+            return None;
+        }
+        let nodes = self.supported_nodes(size_gb, model, collective);
+        Some(if nodes.is_empty() {
+            tag("Too large for connected nodes", p.red, p.danger)
+        } else {
+            tag(format!("Runs on: {}", nodes.join(", ")), p.green, p.good)
+        })
+    }
 }
 fn fit<'a>(m: &'a Model, target: &str) -> &'a str {
     m.per_target.get(target).map_or(&m.fit, |t| &t.0)
@@ -489,6 +617,32 @@ pub(super) fn model_size(gb: f32) -> String {
         format!("{gb:.1} GB")
     }
 }
+pub(super) fn trust_badge(m: &Model, p: Palette) -> Option<Div> {
+    match m.trust.as_str() {
+        "Official" => Some(tag("Official", p.green, p.good)),
+        "Trusted" => Some(tag("Trusted", p.on_key, p.selected)),
+        _ => None,
+    }
+}
+
+pub(super) fn sort_models(entries: &mut Vec<&Model>, sort: ModelSort, target: &str) {
+    match sort {
+        ModelSort::Official => entries.sort_by_key(|m| match m.trust.as_str() {
+            "Official" => 0u8,
+            "Trusted" => 1,
+            _ => 2,
+        }),
+        ModelSort::FitsBest => entries.sort_by_key(|m| match fit(m, target) {
+            "Great Fit" => 0u8,
+            "Tight Fit" => 1,
+            "Won't Fit" => 3,
+            _ => 2,
+        }),
+        ModelSort::Smallest => entries.sort_by(|a, b| a.size_gb.total_cmp(&b.size_gb)),
+        ModelSort::Downloads | ModelSort::Likes | ModelSort::Newest => {}
+    }
+}
+
 pub(super) fn fit_badge(m: &Model, target: &str, p: Palette) -> Div {
     match fit(m, target) {
         "Great Fit" => tag("Runs great", p.green, p.good),

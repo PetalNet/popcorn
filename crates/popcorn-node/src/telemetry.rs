@@ -120,12 +120,27 @@ impl PopcornNode {
                 });
             }
             g.seq += 1;
+            let available_vram_bytes = if !t.info.enabled {
+                0
+            } else {
+                let floor = if t.pool.is_unified {
+                    (t.pool.total_bytes / 4).max(8 * 1024 * 1024 * 1024)
+                } else {
+                    1024 * 1024 * 1024
+                };
+                let reserve = t.info.reserve_bytes.max(floor);
+                let budget = t.pool.total_bytes.saturating_sub(reserve);
+                t.pool
+                    .recommended_max_working_set_bytes
+                    .map_or(budget, |cap| budget.min(cap))
+            };
             let mut o = AvailabilityOffer {
                 collective_id: c.id,
                 node_alias: g.membership.delegation.body.node_alias.clone(),
                 node_id: c.node_id(),
                 target_id: id.clone(),
                 target_label: t.info.label.clone(),
+                available_vram_bytes,
                 workload_kind: models
                     .first()
                     .map_or(WorkloadKind::ChatCompletions, |m| m.workload_kind),
@@ -392,6 +407,7 @@ impl PopcornNode {
                             .map(|(_, o)| {
                                 json!({
                                     "target_label": o.target_label,
+                                    "available_vram_bytes": o.available_vram_bytes,
                                     "state": o.state,
                                     "model_count": o.models.len(),
                                 })

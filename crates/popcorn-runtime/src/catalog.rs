@@ -78,17 +78,47 @@ impl ModelCatalogManager {
         Ok(m)
     }
     pub async fn search_huggingface_gguf(query: &str) -> Result<Vec<ModelDescriptor>> {
+        Self::search_huggingface_gguf_sorted(query, "downloads").await
+    }
+    pub async fn search_huggingface_gguf_sorted(
+        query: &str,
+        sort: &str,
+    ) -> Result<Vec<ModelDescriptor>> {
         let client = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(20))
             .build()?;
-        let repos: Vec<serde_json::Value> = client
+        let (hf_sort, limit) = match sort {
+            "likes" => ("likes", "12"),
+            "trending" => ("trendingScore", "12"),
+            "newest" => ("lastModified", "12"),
+            "official" => ("downloads", "20"),
+            _ => ("downloads", "12"),
+        };
+        let mut repos: Vec<serde_json::Value> = client
             .get("https://huggingface.co/api/models")
-            .query(&[("search", query), ("filter", "gguf"), ("limit", "10")])
+            .query(&[
+                ("search", query),
+                ("filter", "gguf"),
+                ("sort", hf_sort),
+                ("direction", "-1"),
+                ("limit", limit),
+            ])
             .send()
             .await?
             .error_for_status()?
             .json()
             .await?;
+        if sort == "official" {
+            repos.sort_by_key(|repo| {
+                let id = repo["id"].as_str().unwrap_or_default();
+                match hf_trust_tag(id) {
+                    Some("hf-official") => 0u8,
+                    Some("hf-trusted") => 1,
+                    _ => 2,
+                }
+            });
+            repos.truncate(12);
+        }
         let mut out = vec![];
         for repo in repos {
             let Some(id) = repo["id"].as_str() else {
@@ -109,6 +139,64 @@ impl ModelCatalogManager {
     }
 }
 
+fn hf_trust_tag(repo: &str) -> Option<&'static str> {
+    let owner = repo.split('/').next().unwrap_or_default();
+    if [
+        "qwen",
+        "meta-llama",
+        "google",
+        "mistralai",
+        "deepseek-ai",
+        "microsoft",
+        "allenai",
+        "ibm-granite",
+        "zai-org",
+        "moonshotai",
+        "openai",
+        "nvidia",
+        "cohereforai",
+        "huggingfacetb",
+        "liquidai",
+        "nomic-ai",
+        "baai",
+        "jinaai",
+        "black-forest-labs",
+        "stabilityai",
+        "ggml-org",
+    ]
+    .iter()
+    .any(|o| owner.eq_ignore_ascii_case(o))
+    {
+        return Some("hf-official");
+    }
+    if [
+        "bartowski",
+        "unsloth",
+        "lmstudio-community",
+        "mradermacher",
+        "thebloke",
+        "maziyarpanahi",
+    ]
+    .iter()
+    .any(|o| owner.eq_ignore_ascii_case(o))
+    {
+        return Some("hf-trusted");
+    }
+    None
+}
+
+fn is_sidecar_gguf(name: &str) -> bool {
+    let lower = name.rsplit('/').next().unwrap_or(name).to_ascii_lowercase();
+    !lower.ends_with(".gguf")
+        || lower.contains("-of-")
+        || lower.contains("mmproj")
+        || lower.starts_with("dflash-")
+        || lower.starts_with("mtp-")
+        || lower.contains("-draft-")
+        || lower.ends_with("-draft.gguf")
+        || lower.contains("imatrix")
+}
+
 fn siblings(meta: &serde_json::Value) -> Vec<ModelDescriptor> {
     let mut list = vec![];
     let (Some(repo), Some(commit), Some(files)) = (
@@ -118,6 +206,7 @@ fn siblings(meta: &serde_json::Value) -> Vec<ModelDescriptor> {
     ) else {
         return list;
     };
+    let trust = hf_trust_tag(repo);
     for file in files {
         let lfs = &file["lfs"];
         let (Some(name), Some(hash), Some(size)) = (
@@ -127,12 +216,7 @@ fn siblings(meta: &serde_json::Value) -> Vec<ModelDescriptor> {
         ) else {
             continue;
         };
-        if !name.to_lowercase().ends_with(".gguf")
-            || name.contains("-of-")
-            || name.contains("mmproj")
-            || !valid_hash(hash)
-            || size == 0
-        {
+        if is_sidecar_gguf(name) || !valid_hash(hash) || size == 0 {
             continue;
         }
         let mut url = reqwest::Url::parse("https://huggingface.co").unwrap();
@@ -150,6 +234,11 @@ fn siblings(meta: &serde_json::Value) -> Vec<ModelDescriptor> {
             Origin::HuggingFace,
         );
         m.id = format!("{repo}/{name}");
+        if let Some(tag) = trust
+            && !m.tags.iter().any(|t| t == tag)
+        {
+            m.tags.push(tag.into());
+        }
         m.workload_kind = match meta["pipeline_tag"].as_str() {
             Some("feature-extraction" | "sentence-similarity") => WorkloadKind::Embeddings,
             Some("text-to-image") => WorkloadKind::ImageGeneration,
@@ -172,6 +261,18 @@ fn descriptor(file: &str, hash: String, size: u64, url: String, origin: Origin) 
                 .unwrap_or("unknown")
                 .to_uppercase();
             let embedding = name.to_lowercase().contains("embed");
+            let (recommended_context, n_layers, n_kv_heads) =
+                if !matches!(origin, Origin::HuggingFace) || size < 100_000_000 {
+                    (4096, 64, 16)
+                } else if embedding {
+                    (8192, 12, 12)
+                } else if size < 3_000_000_000 {
+                    (32768, 28, 4)
+                } else if size < 10_000_000_000 {
+                    (16384, 32, 8)
+                } else {
+                    (8192, 64, 8)
+                };
             // Conservative planning defaults until the backend verifies the model.
             ModelDescriptor {
                 id: name.into(),
@@ -186,10 +287,10 @@ fn descriptor(file: &str, hash: String, size: u64, url: String, origin: Origin) 
                 } else {
                     WorkloadKind::ChatCompletions
                 },
-                recommended_context: 4096,
+                recommended_context,
                 min_context: 512,
-                n_layers: 64,
-                n_kv_heads: 16,
+                n_layers,
+                n_kv_heads,
                 head_dim: 128,
                 supports_vision: false,
                 supports_tools: false,
@@ -438,18 +539,21 @@ mod tests {
     #[test]
     fn hf_requires_complete_pinned_files() {
         let hash = "f".repeat(64);
-        let meta = serde_json::json!({"id":"org/model","sha":"revision","siblings":[
+        let meta = serde_json::json!({"id":"Qwen/Qwen2.5-7B-Instruct-GGUF","sha":"revision","siblings":[
         {"rfilename":"model Q4_K_M.gguf","lfs":{"sha256":hash,"size":32}},
         {"rfilename":"model-00001-of-00002.gguf","lfs":{"sha256":hash,"size":12}},
+        {"rfilename":"dflash-Qwen4-35B-A3B-Q4_K_M.gguf","lfs":{"sha256":hash,"size":12}},
+        {"rfilename":"mtp-Qwen4-35B-A3B-BF16.gguf","lfs":{"sha256":hash,"size":12}},
         {"rfilename":"unpinned.gguf"},
         {"rfilename":"README.md","lfs":{"sha256":hash,"size":123}}
         ]});
         let items = siblings(&meta);
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].sha256, hash);
+        assert!(items[0].tags.iter().any(|t| t == "hf-official"));
         assert_eq!(
             items[0].source_urls[0],
-            "https://huggingface.co/org/model/resolve/revision/model%20Q4_K_M.gguf"
+            "https://huggingface.co/Qwen/Qwen2.5-7B-Instruct-GGUF/resolve/revision/model%20Q4_K_M.gguf"
         );
     }
 }

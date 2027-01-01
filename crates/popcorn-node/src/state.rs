@@ -220,11 +220,19 @@ impl PopcornNode {
         let dir = config.data_dir.clone();
         fs::create_dir_all(&dir)?;
         let file = dir.join("registry.json");
-        let registry: Registry = if file.try_exists()? {
+        let mut registry: Registry = if file.try_exists()? {
             serde_json::from_slice(&fs::read(file)?)?
         } else {
             Registry::default()
         };
+        let bundled = rt::ModelCatalogManager::bundled();
+        for inst in &mut registry.models {
+            if let Some(fresh) = bundled.iter().find(|m| m.sha256 == inst.model.sha256)
+                && fresh.recommended_context > inst.model.recommended_context
+            {
+                inst.model.recommended_context = fresh.recommended_context;
+            }
+        }
         let onboarding = dir.join("onboarding.json");
         let settings: Value = if onboarding.try_exists()? {
             serde_json::from_slice(&fs::read(onboarding)?)?

@@ -184,6 +184,7 @@ async fn policy() {
         node_id: NodeId([0; 48]),
         target_id: "gpu".into(),
         target_label: "GPU".into(),
+        available_vram_bytes: 0,
         workload_kind: ChatCompletions,
         state: AvailabilityState::Offered,
         models: vec![],

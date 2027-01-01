@@ -1,5 +1,5 @@
 use super::*;
-use models::{fit_badge, model_size};
+use models::{model_size, sort_models, trust_badge};
 use popcorn_pqc::qr::QrCommitment;
 
 fn grid(code: QrCommitment) -> Option<impl IntoElement> {
@@ -335,17 +335,31 @@ impl Desktop {
                         .bg(p.selected)
                         .text_color(p.on_key),
                     ),
-            );
+            )
+            .child(self.sort_bar("req-sort", true, p, cx));
         if self.s.searching {
             form = form.child(label("Searching Hugging Face…", p));
         }
+        let active_group = groups.get(self.s.collective);
         if let Some(m) = &self.selection {
             form = form.child(
                 row()
                     .flex_wrap()
-                    .child(tag(format!("Source: {}", m.catalog), p.on_key, p.selected))
+                    .when_some(trust_badge(m, p), |r, b| r.child(b))
+                    .child(tag(
+                        if m.repo.is_empty() {
+                            format!("Source: {}", m.catalog)
+                        } else {
+                            m.repo.clone()
+                        },
+                        p.on_key,
+                        p.selected,
+                    ))
                     .child(mono(model_size(m.size_gb)))
-                    .child(fit_badge(m, self.s.target_id(), p))
+                    .when_some(
+                        self.nodes_badge(m.size_gb, Some(m), active_group, p),
+                        |r, b| r.child(b),
+                    )
                     .child(space())
                     .child(
                         button("clear-pick", "Change", cx, |v, _| {
@@ -358,36 +372,60 @@ impl Desktop {
             );
         } else {
             let q = self.request.read(cx).value().trim().to_lowercase();
-            let mut list = col().gap(px(4.));
-            let mut count = 0;
-            for (i, m) in self
+            let mut candidates: Vec<_> = self
                 .s
                 .extra
                 .iter()
                 .flatten()
                 .chain(&self.s.data.models)
-                .filter(|m| m.name.to_lowercase().contains(&q) || m.id.to_lowercase().contains(&q))
-                .enumerate()
-            {
-                count += 1;
+                .filter(|m| {
+                    m.name.to_lowercase().contains(&q)
+                        || m.id.to_lowercase().contains(&q)
+                        || m.repo.to_lowercase().contains(&q)
+                })
+                .collect();
+            sort_models(&mut candidates, self.s.model_sort, self.s.target_id());
+            let mut list = col().gap(px(4.));
+            let count = candidates.len();
+            for (i, m) in candidates.into_iter().enumerate() {
                 let picked = m.clone();
+                let sub = if m.repo.is_empty() {
+                    m.catalog.clone()
+                } else {
+                    format!("{} · {}", m.repo, m.catalog)
+                };
                 list = list.child(click(
                     ("suggest", i),
                     row()
+                        .flex_wrap()
                         .gap(px(6.))
                         .rounded(px(10.))
                         .p(px(9.))
                         .bg(p.subcard)
                         .child(
-                            div()
+                            col()
                                 .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .child(friendly(&m.name, "Model")),
+                                .min_w(px(180.))
+                                .gap(px(2.))
+                                .child(
+                                    row()
+                                        .flex_wrap()
+                                        .gap(px(6.))
+                                        .child(
+                                            div()
+                                                .truncate()
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .child(friendly(&m.name, "Model")),
+                                        )
+                                        .when_some(trust_badge(m, p), |r, b| r.child(b)),
+                                )
+                                .child(div().truncate().child(label(sub, p))),
                         )
-                        .child(tag(m.catalog.clone(), p.on_key, p.selected))
                         .child(mono(model_size(m.size_gb)))
-                        .child(fit_badge(m, self.s.target_id(), p)),
+                        .when_some(
+                            self.nodes_badge(m.size_gb, Some(m), active_group, p),
+                            |r, b| r.child(b),
+                        ),
                     cx,
                     move |v, _| v.open_request(Some(picked.clone())),
                 ));

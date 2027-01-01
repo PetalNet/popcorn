@@ -291,7 +291,9 @@ async fn api_get(
         ["usage"] => n.usage()?,
         ["models"] | ["requests"] => {
             if let Some(query) = q.get("query") {
-                let results = rt::ModelCatalogManager::search_huggingface_gguf(query).await?;
+                let sort = q.get("sort").map(String::as_str).unwrap_or("downloads");
+                let results =
+                    rt::ModelCatalogManager::search_huggingface_gguf_sorted(query, sort).await?;
                 n.models_with_catalog(&results)?
             } else {
                 n.models()?

@@ -309,6 +309,7 @@ fn snapshot(
                         peers.push(PeerInfo {
                             node_alias: alias,
                             target_label: "Connected".into(),
+                            available_vram_gb: 0.,
                             state: "Ready".into(),
                             model_count: 0,
                         });
@@ -327,6 +328,11 @@ fn snapshot(
                                     t["target_label"].as_str().unwrap_or(""),
                                     "GPU",
                                 ),
+                                available_vram_gb: t["available_vram_bytes"]
+                                    .as_u64()
+                                    .unwrap_or_default()
+                                    as f32
+                                    / 1073741824.,
                                 state: state.into(),
                                 model_count: t["model_count"].as_u64().unwrap_or_default() as usize,
                             });
@@ -708,14 +714,14 @@ impl Node {
                     json!({"target_id":target,"policy":policy}),
                 )
             }
-            Command::Catalog(index, query) => {
+            Command::Catalog(index, query, sort) => {
                 let list = self.get("models").await?;
                 let status = self.get("status").await?;
                 let targets = gpu_targets(&status);
                 let entries = if index == 1 {
                     let page = self
                         .request("models", None)
-                        .query(&[("query", query)])
+                        .query(&[("query", query), ("sort", sort)])
                         .timeout(Duration::from_secs(60))
                         .send()
                         .await?
