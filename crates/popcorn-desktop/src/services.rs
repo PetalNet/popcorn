@@ -333,7 +333,7 @@ fn launch_installer(dir: &Path, path: &Path) -> Result<std::process::Child> {
         let install_dir = env::current_exe()
             .ok()
             .and_then(|p| p.parent().map(Path::to_path_buf))
-            .unwrap_or_else(|| PathBuf::from(""));
+            .unwrap_or_default();
         let mut cmd = Command::new("powershell.exe");
         cmd.creation_flags(0x08000200)
             .args([

@@ -675,17 +675,27 @@ fn detect_llama_devices(config: &NodeConfig) -> Vec<String> {
         .or_else(|| std::env::var_os("POPCORN_LLAMA_SERVER").map(PathBuf::from))
         .unwrap_or_else(|| {
             let exe = format!("llama-server{}", std::env::consts::EXE_SUFFIX);
+            let sibling = std::env::current_exe()
+                .ok()
+                .and_then(|p| p.parent().map(|d| d.join(&exe)))
+                .filter(|p| p.is_file());
             let brew = PathBuf::from("/opt/homebrew/bin").join(&exe);
-            if brew.is_file() {
+            if let Some(p) = sibling {
+                p
+            } else if brew.is_file() {
                 brew
             } else {
                 PathBuf::from(exe)
             }
         });
-    let Ok(out) = std::process::Command::new(bin)
-        .arg("--list-devices")
-        .output()
-    else {
+    let mut cmd = std::process::Command::new(bin);
+    cmd.arg("--list-devices");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000);
+    }
+    let Ok(out) = cmd.output() else {
         return Vec::new();
     };
     let text = format!(
