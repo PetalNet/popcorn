@@ -269,9 +269,9 @@ fn descriptor(file: &str, hash: String, size: u64, url: String, origin: Origin) 
                 } else if size < 3_000_000_000 {
                     (32768, 28, 4)
                 } else if size < 10_000_000_000 {
-                    (16384, 32, 8)
+                    (32768, 32, 4)
                 } else {
-                    (8192, 64, 8)
+                    (16384, 48, 4)
                 };
             // Conservative planning defaults until the backend verifies the model.
             ModelDescriptor {

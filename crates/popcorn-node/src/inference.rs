@@ -15,7 +15,12 @@ use tokio::sync::mpsc;
 pub(crate) enum Event {
     Started,
     Frame(Frame),
-    Failed { code: Code, metrics: Metrics },
+    Failed {
+        code: Code,
+        #[serde(default)]
+        message: Option<String>,
+        metrics: Metrics,
+    },
 }
 type Output = mpsc::Sender<Event>;
 
@@ -24,7 +29,11 @@ pub(crate) async fn next_frame(rx: &mut mpsc::Receiver<Event>) -> Option<Frame> 
         match rx.recv().await? {
             Event::Started => continue,
             Event::Frame(frame) => return Some(frame),
-            Event::Failed { code, metrics } => {
+            Event::Failed {
+                code,
+                message,
+                metrics,
+            } => {
                 return Some(if code.is_interruption() {
                     Frame::Interrupted(InterruptionPayload::new(
                         code,
@@ -33,7 +42,10 @@ pub(crate) async fn next_frame(rx: &mut mpsc::Receiver<Event>) -> Option<Frame> 
                         metrics.output,
                     ))
                 } else {
-                    Frame::Error(WireError::new(code, code.as_str()))
+                    Frame::Error(WireError::new(
+                        code,
+                        message.unwrap_or_else(|| code.as_str().into()),
+                    ))
                 });
             }
         }
@@ -256,13 +268,24 @@ impl PopcornNode {
                 metrics.input = usage.input_tokens.or(metrics.input);
                 metrics.output = usage.output_tokens.or(metrics.output);
             }
-            let failure = result
-                .err()
-                .map(|e| e.code().unwrap_or(Code::UnsupportedCapability));
+            let failure = result.err().map(|e| {
+                let code = e.code().unwrap_or(Code::UnsupportedCapability);
+                let message = match &e {
+                    NodeError::Runtime(rt::RuntimeError::Invalid(reason)) => {
+                        Some((*reason).to_owned())
+                    }
+                    NodeError::Invalid(reason) => Some((*reason).to_owned()),
+                    _ => None,
+                };
+                if let Some(reason) = &message {
+                    tracing::warn!(code = code.as_str(), reason, "inference request rejected");
+                }
+                (code, message)
+            });
             if let Some(a) = progress.accounting {
-                let outcome = match failure {
+                let outcome = match &failure {
                     None => UsageOutcome::Completed,
-                    Some(code) if code.is_interruption() => UsageOutcome::Preempted,
+                    Some((code, _)) if code.is_interruption() => UsageOutcome::Preempted,
                     Some(_) => UsageOutcome::Failed,
                 };
                 if let Err(e) = n.receipt(
@@ -281,7 +304,11 @@ impl PopcornNode {
             }
             let terminal = match failure {
                 None => Event::Frame(metrics.completed()),
-                Some(code) => Event::Failed { code, metrics },
+                Some((code, message)) => Event::Failed {
+                    code,
+                    message,
+                    metrics,
+                },
             };
             let _ = tx.send(terminal).await;
         }));
@@ -364,7 +391,7 @@ impl PopcornNode {
                         )?;
                         return Ok(());
                     }
-                    Event::Failed { code, metrics } => {
+                    Event::Failed { code, metrics, .. } => {
                         if let Some(start) = progress.started.take() {
                             observed.merge(start, metrics)?;
                         }

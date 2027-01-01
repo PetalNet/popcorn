@@ -227,10 +227,26 @@ impl PopcornNode {
         };
         let bundled = rt::ModelCatalogManager::bundled();
         for inst in &mut registry.models {
-            if let Some(fresh) = bundled.iter().find(|m| m.sha256 == inst.model.sha256)
-                && fresh.recommended_context > inst.model.recommended_context
+            if let Some(fresh) = bundled.iter().find(|m| m.sha256 == inst.model.sha256) {
+                if fresh.recommended_context > inst.model.recommended_context {
+                    inst.model.recommended_context = fresh.recommended_context;
+                }
+            } else if inst.model.workload_kind == WorkloadKind::ChatCompletions
+                && inst.model.tags.iter().any(|t| t == "estimated-metadata")
+                && inst.model.size_bytes >= 100_000_000
             {
-                inst.model.recommended_context = fresh.recommended_context;
+                let (ctx, layers, kv_heads) = if inst.model.size_bytes < 3_000_000_000 {
+                    (32768, 28, 4)
+                } else if inst.model.size_bytes < 10_000_000_000 {
+                    (32768, 32, 4)
+                } else {
+                    (16384, 48, 4)
+                };
+                if ctx > inst.model.recommended_context {
+                    inst.model.recommended_context = ctx;
+                    inst.model.n_layers = layers;
+                    inst.model.n_kv_heads = kv_heads;
+                }
             }
         }
         let onboarding = dir.join("onboarding.json");

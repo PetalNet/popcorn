@@ -480,7 +480,7 @@ fn providers(base: &str, list: &Value) -> Result<Value> {
             .pointer("/canaries/max_context_tokens")
             .and_then(Value::as_u64)
             .filter(|&n| n > 0)
-            .unwrap_or(16384);
+            .unwrap_or(32768);
         let max_out = (max_ctx / 4).clamp(1024, 4096);
         *counts.entry(key.clone()).or_insert(0) += 1;
         entries.push((key, id, model, alias, max_ctx, max_out));
