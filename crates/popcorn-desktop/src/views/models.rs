@@ -285,67 +285,119 @@ impl Desktop {
                         )
                     }),
             );
+            let ctx_choices = if m.is_chat {
+                Some(
+                    row()
+                        .flex_wrap()
+                        .gap(px(4.))
+                        .child(label("Context", p))
+                        .children(
+                            [
+                                (16384u32, "16K"),
+                                (32768, "32K"),
+                                (65536, "64K"),
+                                (131072, "128K"),
+                                (200000, "200K"),
+                            ]
+                            .into_iter()
+                            .enumerate()
+                            .map(|(j, (tokens, label_txt))| {
+                                let (target, id) = (target.clone(), id.clone());
+                                chip(
+                                    ("ctx", 5 * i + j),
+                                    label_txt,
+                                    m.context_length == tokens,
+                                    p,
+                                    cx,
+                                    move |v, _| {
+                                        v.send(Command::SetModelContext(
+                                            target.clone(),
+                                            id.clone(),
+                                            tokens,
+                                        ))
+                                    },
+                                )
+                            }),
+                        ),
+                )
+            } else {
+                None
+            };
+            let ctx_label = if m.context_length >= 1000 {
+                format!(" · {}K ctx", m.context_length / 1000)
+            } else {
+                String::new()
+            };
             list = list.child(
-                row()
-                    .flex_wrap()
+                col()
+                    .gap(px(8.))
                     .when(i > 0, |r| r.border_t_1().border_color(p.line).pt(px(12.)))
                     .child(
-                        col()
-                            .flex_1()
-                            .min_w(px(140.))
-                            .gap(px(3.))
-                            .child(friendly(&m.name, "Local model"))
-                            .child(label(
-                                format!(
-                                    "{} · {} · {}{}",
-                                    model_size(m.size_gb),
-                                    m.quantization,
-                                    friendly(&m.target_label, "GPU"),
-                                    if m.pinned { " · Kept on disk" } else { "" }
-                                ),
-                                p,
-                            )),
-                    )
-                    .child(choices)
-                    .when_some(
-                        self.s.data.bindings.iter().find(|b| {
-                            b.local
-                                && b.target_id == target
-                                && (b.model_id == id
-                                    || (!m.sha256.is_empty() && b.model_sha256 == m.sha256))
-                                && b.is_chat()
-                        }),
-                        |r, b| r.child(self.chat_test(b, p, cx)),
-                    )
-                    .child(
-                        if self.s.removing.as_ref() == Some(&(target.clone(), id.clone())) {
-                            row()
-                                .flex_wrap()
-                                .child(format!("Delete {}?", model_size(m.size_gb)))
-                                .child(
-                                    button(("delete", i), "Delete", cx, move |v, _| {
-                                        v.s.removing = None;
-                                        v.send(Command::RemoveModel(target.clone(), id.clone()))
-                                    })
-                                    .bg(p.stop)
-                                    .text_color(rgb(0xffffff)),
-                                )
-                                .child(
-                                    button(("cancel-delete", i), "Cancel", cx, |v, _| {
-                                        v.s.removing = None
-                                    })
-                                    .bg(p.subcard),
-                                )
-                        } else {
-                            row().child(
-                                button(("remove", i), "Remove", cx, move |v, _| {
-                                    v.s.removing = Some((target.clone(), id.clone()))
-                                })
-                                .text_color(p.red)
-                                .bg(p.danger),
+                        row()
+                            .flex_wrap()
+                            .child(
+                                col()
+                                    .flex_1()
+                                    .min_w(px(140.))
+                                    .gap(px(3.))
+                                    .child(friendly(&m.name, "Local model"))
+                                    .child(label(
+                                        format!(
+                                            "{} · {}{} · {}{}",
+                                            model_size(m.size_gb),
+                                            m.quantization,
+                                            ctx_label,
+                                            friendly(&m.target_label, "GPU"),
+                                            if m.pinned { " · Kept on disk" } else { "" }
+                                        ),
+                                        p,
+                                    )),
                             )
-                        },
-                    ),
+                            .child(choices)
+                            .when_some(
+                                self.s.data.bindings.iter().find(|b| {
+                                    b.local
+                                        && b.target_id == target
+                                        && (b.model_id == id
+                                            || (!m.sha256.is_empty() && b.model_sha256 == m.sha256))
+                                        && b.is_chat()
+                                }),
+                                |r, b| r.child(self.chat_test(b, p, cx)),
+                            )
+                            .child(
+                                if self.s.removing.as_ref() == Some(&(target.clone(), id.clone())) {
+                                    row()
+                                        .flex_wrap()
+                                        .child(format!("Delete {}?", model_size(m.size_gb)))
+                                        .child(
+                                            button(("delete", i), "Delete", cx, move |v, _| {
+                                                v.s.removing = None;
+                                                v.send(Command::RemoveModel(
+                                                    target.clone(),
+                                                    id.clone(),
+                                                ))
+                                            })
+                                            .bg(p.stop)
+                                            .text_color(rgb(0xffffff)),
+                                        )
+                                        .child(
+                                            button(("cancel-delete", i), "Cancel", cx, |v, _| {
+                                                v.s.removing = None
+                                            })
+                                            .bg(p.subcard),
+                                        )
+                                } else {
+                                    row().child(
+                                        button(("remove", i), "Remove", cx, move |v, _| {
+                                            v.s.removing = Some((target.clone(), id.clone()))
+                                        })
+                                        .text_color(p.red)
+                                        .bg(p.danger),
+                                    )
+                                },
+                            ),
+                    )
+                    .when_some(ctx_choices, |c, row_div| c.child(row_div)),
             )
         }
         list

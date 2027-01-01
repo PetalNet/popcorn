@@ -429,7 +429,9 @@ impl Desktop {
             | Command::Confirm(..) => Area::Collective,
             Command::Quota(_) => Area::Storage,
             Command::Install(..) | Command::ImportLocal(..) | Command::Catalog(..) => Area::Models,
-            Command::Policy(..) | Command::RemoveModel(..) => Area::Installed,
+            Command::Policy(..) | Command::SetModelContext(..) | Command::RemoveModel(..) => {
+                Area::Installed
+            }
             Command::CancelRequest(_)
             | Command::Accept(..)
             | Command::AcceptTarget { .. }

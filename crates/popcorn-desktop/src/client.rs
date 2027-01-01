@@ -443,6 +443,8 @@ fn snapshot(
                 target_label,
                 size_gb: m.size_gb,
                 quantization: m.quantization,
+                context_length: m.context_length,
+                is_chat: m.workload == "Chat",
                 pinned: policy == "Pinned",
                 policy,
             }
@@ -617,6 +619,7 @@ impl Node {
             Command::RemoveModel(..) => "Model removed",
             Command::ImportLocal(..) => "Model imported",
             Command::Policy(..) => "Model access saved",
+            Command::SetModelContext(..) => "Context size saved",
             Command::Propose(..) | Command::Request(..) => "Request sent",
             _ => "Saved",
         };
@@ -714,6 +717,10 @@ impl Node {
                     json!({"target_id":target,"policy":policy}),
                 )
             }
+            Command::SetModelContext(target, id, context_tokens) => (
+                "models/context".into(),
+                json!({"target_id":target,"model_id":id,"context_tokens":context_tokens}),
+            ),
             Command::Catalog(index, query, sort) => {
                 let list = self.get("models").await?;
                 let status = self.get("status").await?;

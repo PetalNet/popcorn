@@ -171,6 +171,50 @@ impl PopcornNode {
         s.registry.quota = Some(bytes);
         self.save(&s)
     }
+    pub fn set_model_context(
+        &self,
+        target: &ComputeTargetId,
+        model: &str,
+        context_tokens: u32,
+    ) -> Result<()> {
+        ensure((4096..=262_144).contains(&context_tokens))?;
+        let groups: Vec<_> = {
+            let mut s = self.lock();
+            let Some(inst) = s
+                .registry
+                .models
+                .iter_mut()
+                .find(|i| i.target == *target && i.model.id == model)
+            else {
+                return Err(Missing);
+            };
+            ensure(inst.model.workload_kind == WorkloadKind::ChatCompletions)?;
+            let sha = inst.model.sha256.clone();
+            inst.context_override = Some(context_tokens);
+            inst.model.recommended_context = context_tokens;
+            for mapping in s.registry.bindings.values_mut() {
+                if mapping.remote.is_none()
+                    && mapping.binding.target_id == *target
+                    && mapping.binding.model_sha256 == sha
+                {
+                    mapping.binding.canaries = unknown();
+                }
+            }
+            if let Some(t) = s.targets.get_mut(target)
+                && t.worker.as_ref().is_some_and(|(h, _)| h.starts_with(&sha))
+                && let Some((_, w)) = t.worker.take()
+            {
+                w.hard_reap();
+            }
+            self.save(&s)?;
+            s.groups.values().cloned().collect()
+        };
+        for c in groups {
+            let _ = self.offers(&c);
+        }
+        self.0.changed.notify_one();
+        Ok(())
+    }
     pub fn remove_model(&self, target: &ComputeTargetId, model: &str) -> Result<()> {
         let mut s = self.lock();
         s.retire(target, model)?;
@@ -243,6 +287,7 @@ impl PopcornNode {
                 target,
                 pin,
                 provenance: "Local install".into(),
+                context_override: None,
             },
             reserve,
         )
@@ -764,6 +809,7 @@ impl PopcornNode {
                 target,
                 pin: true,
                 provenance,
+                context_override: None,
             },
             reserve,
         )?;

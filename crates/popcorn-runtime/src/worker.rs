@@ -45,6 +45,8 @@ pub struct WorkerConfig {
     pub kind: WorkloadKind,
     pub model: PathBuf,
     pub context: u32,
+    /// Allow explicit owner context overrides (e.g. Q8 KV / SWA models) as long as weights fit.
+    pub allow_tight_context: bool,
     /// Comma-separated llama.cpp devices from --list-devices, or "none" for explicit CPU.
     pub device: Option<String>,
     pub binary: Option<PathBuf>,
@@ -86,8 +88,15 @@ impl WorkerConfig {
             return Err(Invalid("disabled or mismatched Compute Target"));
         }
         let fit = evaluate_fit(descriptor, pool, target, 1);
+        let budget = fit.available_bytes.saturating_sub(fit.reserve_bytes);
+        let fits = if self.allow_tight_context && self.kind == ChatCompletions {
+            self.context >= descriptor.min_context
+                && descriptor.size_bytes.saturating_add(512 * 1024 * 1024) <= budget
+        } else {
+            fit.tier == FitTier::GreatFit
+        };
         if self.kind != descriptor.workload_kind
-            || fit.tier != FitTier::GreatFit
+            || !fits
             || (matches!(self.kind, ChatCompletions | Embeddings)
                 && self.context != descriptor.recommended_context)
         {
@@ -135,8 +144,11 @@ impl WorkerConfig {
             device: device.into(),
             allocation: Allocation {
                 pool: pool.pool_id.clone(),
-                bytes: fit.required_bytes - fit.reserve_bytes,
-                budget: fit.available_bytes - fit.reserve_bytes,
+                bytes: fit
+                    .required_bytes
+                    .saturating_sub(fit.reserve_bytes)
+                    .min(budget),
+                budget,
             },
         });
         Ok(())
@@ -151,6 +163,7 @@ impl WorkerConfig {
             device: None,
             command_args: None,
             context: 4096,
+            allow_tight_context: false,
             warm_idle: Duration::from_secs(600),
             cold_timeout: Duration::from_secs(120),
             classifier: Arc::new(DisabledClassifier),

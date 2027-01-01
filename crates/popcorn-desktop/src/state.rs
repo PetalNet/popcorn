@@ -66,6 +66,7 @@ pub enum Command {
     Control(TrayCommand),
     Quota(u32),
     Policy(String, String, String),
+    SetModelContext(String, String, u32),
     CheckUpdate {
         silent: bool,
     },
@@ -253,6 +254,8 @@ pub struct InstalledModel {
     pub target_label: String,
     pub size_gb: f32,
     pub quantization: String,
+    pub context_length: u32,
+    pub is_chat: bool,
     pub pinned: bool,
     pub policy: String,
 }

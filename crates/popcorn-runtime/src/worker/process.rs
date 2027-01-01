@@ -95,6 +95,16 @@ impl WorkerConfig {
                         "off",
                         "--log-disable",
                     ]);
+                    if self.kind == ChatCompletions {
+                        cmd.args([
+                            "--flash-attn",
+                            "on",
+                            "--cache-type-k",
+                            "q8_0",
+                            "--cache-type-v",
+                            "q8_0",
+                        ]);
+                    }
                     if let Some(device) = &self.device {
                         cmd.args([
                             "--device",

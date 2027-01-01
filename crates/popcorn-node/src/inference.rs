@@ -742,8 +742,15 @@ impl PopcornNode {
             }
         }
         let t = s.targets.get_mut(&i.target).ok_or(Missing)?;
-        let m = &i.model;
-        let identity = format!("{}:{}:{:?}", m.sha256, m.revision, m.workload_kind);
+        let mut model = i.model.clone();
+        if let Some(ctx) = i.context_override {
+            model.recommended_context = ctx;
+        }
+        let m = &model;
+        let identity = format!(
+            "{}:{}:{:?}:{}",
+            m.sha256, m.revision, m.workload_kind, m.recommended_context
+        );
         if let Some((key, w)) = &t.worker
             && key == &identity
         {
@@ -762,6 +769,7 @@ impl PopcornNode {
         cfg.model = i.path.clone();
         cfg.device = Some(t.device.clone());
         cfg.context = m.recommended_context;
+        cfg.allow_tight_context = i.context_override.is_some();
         if let Some(classifier) = &self.config().policy_classifier {
             cfg.classifier = classifier.clone()
         }
@@ -1022,6 +1030,7 @@ mod multi_gpu_tests {
                 target: id.into(),
                 pin: false,
                 provenance: String::new(),
+                context_override: None,
             },
             b,
         )

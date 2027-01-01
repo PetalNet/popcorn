@@ -69,6 +69,8 @@ pub(crate) struct Installation {
     pub target: ComputeTargetId,
     pub pin: bool,
     pub provenance: String,
+    #[serde(default)]
+    pub context_override: Option<u32>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Mapping {
@@ -227,6 +229,10 @@ impl PopcornNode {
         };
         let bundled = rt::ModelCatalogManager::bundled();
         for inst in &mut registry.models {
+            if let Some(ctx) = inst.context_override {
+                inst.model.recommended_context = ctx;
+                continue;
+            }
             if let Some(fresh) = bundled.iter().find(|m| m.sha256 == inst.model.sha256) {
                 if fresh.recommended_context > inst.model.recommended_context {
                     inst.model.recommended_context = fresh.recommended_context;

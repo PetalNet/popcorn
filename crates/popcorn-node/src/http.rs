@@ -467,6 +467,13 @@ async fn api_post(
             if *action == "remove" {
                 n.remove_model(&target, &field::<String>(&v, "model_id")?)?;
                 json!({"ok":true})
+            } else if *action == "context" {
+                n.set_model_context(
+                    &target,
+                    &field::<String>(&v, "model_id")?,
+                    field(&v, "context_tokens")?,
+                )?;
+                json!({"ok":true})
             } else {
                 let source = match *action {
                     "import-local" => {
