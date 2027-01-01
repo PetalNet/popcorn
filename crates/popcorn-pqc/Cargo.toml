@@ -1,0 +1,28 @@
+[package]
+name = "popcorn-pqc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+popcorn-core.workspace = true
+fips204.workspace = true
+bip39.workspace = true
+argon2.workspace = true
+aes-gcm.workspace = true
+hkdf.workspace = true
+hmac.workspace = true
+sha2.workspace = true
+rand.workspace = true
+zeroize.workspace = true
+qrcode.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ciborium.workspace = true
+base64.workspace = true
+hex.workspace = true
+thiserror.workspace = true
+chrono.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

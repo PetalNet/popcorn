@@ -1,0 +1,81 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/popcorn-core",
+    "crates/popcorn-pqc",
+    "crates/popcorn-net",
+    "crates/popcorn-store",
+    "crates/popcorn-runtime",
+    "crates/popcorn-node",
+    "crates/popcorn-cli",
+    "crates/popcorn-desktop",
+    "crates/popcorn-mobile-ffi",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+
+[workspace.dependencies]
+anyhow = "1.0"
+thiserror = "2.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+ciborium = "0.2"
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1.11", features = ["v4", "serde"] }
+hex = "0.4"
+base64 = "0.22"
+sha2 = "0.10"
+hmac = "0.12"
+hkdf = "0.12"
+rand = "0.8"
+zeroize = { version = "1.8", features = ["derive"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+tokio = { version = "1.43", features = ["full"] }
+tokio-stream = "0.1"
+bytes = "1.9"
+futures = "0.3"
+async-trait = "0.1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+axum = { version = "0.8", features = ["json", "macros"] }
+tower = "0.5"
+tower-http = { version = "0.6", features = ["trace", "limit"] }
+clap = { version = "4.5", features = ["derive", "env"] }
+dirs = "6.0"
+tempfile = "3.15"
+
+# PQC & Crypto
+fips204 = "0.5.2"
+bip39 = { version = "2.1", features = ["rand", "zeroize"] }
+argon2 = "0.5"
+aes-gcm = "0.10"
+qrcode = "0.14"
+
+# P2P Transport (ADR-0002)
+iroh = { version = "=1.7.0", default-features = false, features = ["tls-aws-lc-rs", "fast-apple-datapath", "portmapper"] }
+noq = { version = "=1.7.0", default-features = false, features = ["runtime-tokio", "rustls", "aws-lc-rs"] }
+rustls = { version = "=0.23.46", default-features = false, features = ["std", "aws_lc_rs"] }
+iroh-mdns-address-lookup = "0.6.1"
+
+# Storage
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+
+# Hardware & System
+sysinfo = "0.40.5"
+
+# Desktop UI
+gpui-kit = "1.2.0"
+tray-icon = { version = "0.29.0", default-features = false }
+
+# Mobile FFI
+flutter_rust_bridge = "=2.13.0"
+
+# Internal crates
+popcorn-core = { path = "crates/popcorn-core" }
+popcorn-pqc = { path = "crates/popcorn-pqc" }
+popcorn-net = { path = "crates/popcorn-net" }
+popcorn-store = { path = "crates/popcorn-store" }
+popcorn-runtime = { path = "crates/popcorn-runtime" }

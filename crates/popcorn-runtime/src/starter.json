@@ -1,0 +1,210 @@
+[
+  {
+    "id": "Qwen2.5-0.5B-Instruct-Q4_K_M",
+    "name": "Qwen2.5-0.5B-Instruct-Q4_K_M",
+    "family": "Qwen2.5",
+    "quantization": "Q4_K_M",
+    "revision": "6eb923e7d26e9cea28811e1a8e852009b21242fb157b26149d3b188f3a8c8653",
+    "sha256": "6eb923e7d26e9cea28811e1a8e852009b21242fb157b26149d3b188f3a8c8653",
+    "size_bytes": 397808192,
+    "workload_kind": "chat_completions",
+    "recommended_context": 8192,
+    "min_context": 512,
+    "n_layers": 24,
+    "n_kv_heads": 2,
+    "head_dim": 64,
+    "supports_vision": false,
+    "supports_tools": true,
+    "tags": [
+      "chat_completions"
+    ],
+    "source_urls": [
+      "https://huggingface.co/bartowski/Qwen2.5-0.5B-Instruct-GGUF/resolve/41ba88dbac95fed2528c92514c131d73eb5a174b/Qwen2.5-0.5B-Instruct-Q4_K_M.gguf"
+    ],
+    "catalog_origin": {
+      "kind": "bundled_starter"
+    }
+  },
+  {
+    "id": "Qwen2.5-Coder-7B-Instruct-Q4_K_M",
+    "name": "Qwen2.5-Coder-7B-Instruct-Q4_K_M",
+    "family": "Qwen2.5",
+    "quantization": "Q4_K_M",
+    "revision": "1664fccab734674a50763490a8c6931b70e3f2f8ec10031b54806d30e5f956b6",
+    "sha256": "1664fccab734674a50763490a8c6931b70e3f2f8ec10031b54806d30e5f956b6",
+    "size_bytes": 4683074336,
+    "workload_kind": "chat_completions",
+    "recommended_context": 8192,
+    "min_context": 512,
+    "n_layers": 28,
+    "n_kv_heads": 4,
+    "head_dim": 128,
+    "supports_vision": false,
+    "supports_tools": true,
+    "tags": [
+      "chat_completions"
+    ],
+    "source_urls": [
+      "https://huggingface.co/bartowski/Qwen2.5-Coder-7B-Instruct-GGUF/resolve/1f629da0c8bed16b9e50cee91c70693650e66c35/Qwen2.5-Coder-7B-Instruct-Q4_K_M.gguf"
+    ],
+    "catalog_origin": {
+      "kind": "bundled_starter"
+    }
+  },
+  {
+    "id": "Qwen2.5-Coder-14B-Instruct-Q4_K_M",
+    "name": "Qwen2.5-Coder-14B-Instruct-Q4_K_M",
+    "family": "Qwen2.5",
+    "quantization": "Q4_K_M",
+    "revision": "2946d28c9e1bb2bcae6d42e8678863a31775df6f740315c7d7e6d6b6411f5937",
+    "sha256": "2946d28c9e1bb2bcae6d42e8678863a31775df6f740315c7d7e6d6b6411f5937",
+    "size_bytes": 8988111072,
+    "workload_kind": "chat_completions",
+    "recommended_context": 8192,
+    "min_context": 512,
+    "n_layers": 48,
+    "n_kv_heads": 8,
+    "head_dim": 128,
+    "supports_vision": false,
+    "supports_tools": true,
+    "tags": [
+      "chat_completions"
+    ],
+    "source_urls": [
+      "https://huggingface.co/bartowski/Qwen2.5-Coder-14B-Instruct-GGUF/resolve/5b379ec4bf71bafecb5f9081ad28b19939128988/Qwen2.5-Coder-14B-Instruct-Q4_K_M.gguf"
+    ],
+    "catalog_origin": {
+      "kind": "bundled_starter"
+    }
+  },
+  {
+    "id": "Qwen2.5-Coder-32B-Instruct-Q4_K_M",
+    "name": "Qwen2.5-Coder-32B-Instruct-Q4_K_M",
+    "family": "Qwen2.5",
+    "quantization": "Q4_K_M",
+    "revision": "8e2fd78ff55e7cdf577fda257bac2776feb7d73d922613caf35468073807e815",
+    "sha256": "8e2fd78ff55e7cdf577fda257bac2776feb7d73d922613caf35468073807e815",
+    "size_bytes": 19851336672,
+    "workload_kind": "chat_completions",
+    "recommended_context": 8192,
+    "min_context": 512,
+    "n_layers": 64,
+    "n_kv_heads": 8,
+    "head_dim": 128,
+    "supports_vision": false,
+    "supports_tools": true,
+    "tags": [
+      "chat_completions"
+    ],
+    "source_urls": [
+      "https://huggingface.co/bartowski/Qwen2.5-Coder-32B-Instruct-GGUF/resolve/40b525506a4f98ed425882fa6dfc90cc8139065e/Qwen2.5-Coder-32B-Instruct-Q4_K_M.gguf"
+    ],
+    "catalog_origin": {
+      "kind": "bundled_starter"
+    }
+  },
+  {
+    "id": "Llama-3.2-3B-Instruct-Q4_K_M",
+    "name": "Llama-3.2-3B-Instruct-Q4_K_M",
+    "family": "Llama",
+    "quantization": "Q4_K_M",
+    "revision": "6c1a2b41161032677be168d354123594c0e6e67d2b9227c84f296ad037c728ff",
+    "sha256": "6c1a2b41161032677be168d354123594c0e6e67d2b9227c84f296ad037c728ff",
+    "size_bytes": 2019377696,
+    "workload_kind": "chat_completions",
+    "recommended_context": 8192,
+    "min_context": 512,
+    "n_layers": 28,
+    "n_kv_heads": 8,
+    "head_dim": 128,
+    "supports_vision": false,
+    "supports_tools": true,
+    "tags": [
+      "chat_completions"
+    ],
+    "source_urls": [
+      "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/5ab33fa94d1d04e903623ae72c95d1696f09f9e8/Llama-3.2-3B-Instruct-Q4_K_M.gguf"
+    ],
+    "catalog_origin": {
+      "kind": "bundled_starter"
+    }
+  },
+  {
+    "id": "nomic-embed-text-v1.5-Q8_0",
+    "name": "nomic-embed-text-v1.5-Q8_0",
+    "family": "nomic",
+    "quantization": "Q8_0",
+    "revision": "3e24342164b3d94991ba9692fdc0dd08e3fd7362e0aacc396a9a5c54a544c3b7",
+    "sha256": "3e24342164b3d94991ba9692fdc0dd08e3fd7362e0aacc396a9a5c54a544c3b7",
+    "size_bytes": 146146432,
+    "workload_kind": "embeddings",
+    "recommended_context": 8192,
+    "min_context": 512,
+    "n_layers": 12,
+    "n_kv_heads": 12,
+    "head_dim": 64,
+    "supports_vision": false,
+    "supports_tools": false,
+    "tags": [
+      "embeddings"
+    ],
+    "source_urls": [
+      "https://huggingface.co/nomic-ai/nomic-embed-text-v1.5-GGUF/resolve/0188c9bf409793f810680a5a431e7b899c46104c/nomic-embed-text-v1.5.Q8_0.gguf"
+    ],
+    "catalog_origin": {
+      "kind": "bundled_starter"
+    }
+  },
+  {
+    "id": "Stable-Diffusion-v1.5",
+    "name": "Stable-Diffusion-v1.5",
+    "family": "Stable Diffusion",
+    "quantization": "F32",
+    "revision": "6ce0161689b3853acaa03779ec93eafe75a02f4ced659bee03f50797806fa2fa",
+    "sha256": "6ce0161689b3853acaa03779ec93eafe75a02f4ced659bee03f50797806fa2fa",
+    "size_bytes": 4265146304,
+    "workload_kind": "image_generation",
+    "recommended_context": 0,
+    "min_context": 0,
+    "n_layers": 0,
+    "n_kv_heads": 0,
+    "head_dim": 0,
+    "supports_vision": false,
+    "supports_tools": false,
+    "tags": [
+      "image_generation"
+    ],
+    "source_urls": [
+      "https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5/resolve/451f4fe16113bff5a5d2269ed5ad43b0592e9a14/v1-5-pruned-emaonly.safetensors"
+    ],
+    "catalog_origin": {
+      "kind": "bundled_starter"
+    }
+  },
+  {
+    "id": "Whisper-tiny.en",
+    "name": "Whisper-tiny.en",
+    "family": "Whisper",
+    "quantization": "F16",
+    "revision": "921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f",
+    "sha256": "921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f",
+    "size_bytes": 77704715,
+    "workload_kind": "audio_transcription",
+    "recommended_context": 0,
+    "min_context": 0,
+    "n_layers": 0,
+    "n_kv_heads": 0,
+    "head_dim": 0,
+    "supports_vision": false,
+    "supports_tools": false,
+    "tags": [
+      "audio_transcription"
+    ],
+    "source_urls": [
+      "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny.en.bin"
+    ],
+    "catalog_origin": {
+      "kind": "bundled_starter"
+    }
+  }
+]
