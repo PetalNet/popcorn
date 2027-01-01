@@ -152,7 +152,7 @@ impl WorkerConfig {
             command_args: None,
             context: 4096,
             warm_idle: Duration::from_secs(600),
-            cold_timeout: Duration::from_secs(60),
+            cold_timeout: Duration::from_secs(120),
             classifier: Arc::new(DisabledClassifier),
         }
     }

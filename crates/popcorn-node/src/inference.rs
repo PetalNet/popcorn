@@ -208,9 +208,13 @@ impl Metrics {
         Ok(())
     }
     fn observe(&mut self, v: &Value) {
-        if v.pointer("/choices/0/delta/content")
-            .and_then(Value::as_str)
-            .is_some_and(|s| !s.is_empty())
+        if let Some(delta) = v.pointer("/choices/0/delta")
+            && (["content", "reasoning_content", "reasoning"]
+                .iter()
+                .any(|k| delta[*k].as_str().is_some_and(|s| !s.is_empty()))
+                || delta["tool_calls"]
+                    .as_array()
+                    .is_some_and(|a| !a.is_empty()))
         {
             self.content_chunks += 1;
         }
@@ -456,7 +460,7 @@ impl PopcornNode {
             }
             Ok::<_, NodeError>(worker.start().await?)
         };
-        let load = timeout(Duration::from_secs(60), startup);
+        let load = timeout(Duration::from_secs(120), startup);
         tokio::pin!(load);
         let caps = loop {
             tokio::select! {

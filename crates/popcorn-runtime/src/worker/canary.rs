@@ -30,6 +30,20 @@ fn silence() -> Vec<u8> {
     wav
 }
 
+fn has_text(obj: &Value) -> bool {
+    ["content", "reasoning_content", "reasoning"]
+        .iter()
+        .any(|k| obj[*k].as_str().is_some_and(|s| !s.is_empty()))
+}
+
+fn empty_tool_args(v: &Value) -> bool {
+    match v.as_str() {
+        Some(s) if s.trim().is_empty() => true,
+        Some(s) => serde_json::from_str::<Value>(s).ok() == Some(json!({})),
+        None => v.is_null() || v == &json!({}),
+    }
+}
+
 pub struct CapabilityCanaryRunner {
     client: Client,
 }
@@ -92,12 +106,15 @@ impl CapabilityCanaryRunner {
         let url = format!("{base}{}", kind.openai_subpath());
         match kind {
             ChatCompletions => {
-                let mut body = json!({"messages":[{"role":"user","content":"Say OK"}],"max_tokens":16,"temperature":0});
+                let mut body = json!({
+                    "messages":[{"role":"user","content":"Say OK"}],
+                    "max_tokens":32,
+                    "temperature":0,
+                    "reasoning_budget":0,
+                    "chat_template_kwargs":{"enable_thinking":false}
+                });
                 let reply = self.json(&url, body.clone()).await?;
-                caps.chat = reply
-                    .pointer("/choices/0/message/content")
-                    .and_then(Value::as_str)
-                    .is_some_and(|s| !s.is_empty());
+                caps.chat = reply.pointer("/choices/0/message").is_some_and(has_text);
                 body["stream"] = json!(true);
                 if let Ok(r) = self.client.post(&url).json(&body).send().await
                     && r.status().is_success()
@@ -120,23 +137,29 @@ impl CapabilityCanaryRunner {
                         let Ok(v) = serde_json::from_str::<Value>(line) else {
                             break;
                         };
-                        delta |= v
-                            .pointer("/choices/0/delta/content")
-                            .and_then(Value::as_str)
-                            .is_some_and(|s| !s.is_empty());
+                        delta |= v.pointer("/choices/0/delta").is_some_and(has_text);
                     }
                 }
-                let tool = json!({"messages":[{"role":"user","content":"Call ping with no arguments."}],"tools":[{"type":"function","function":{"name":"ping","parameters":{"type":"object","properties":{}}}}],"tool_choice":"required","max_tokens":64});
+                let tool = json!({
+                    "messages":[{"role":"user","content":"Call ping with no arguments."}],
+                    "tools":[{"type":"function","function":{"name":"ping","parameters":{"type":"object","properties":{}}}}],
+                    "tool_choice":"required",
+                    "max_tokens":192,
+                    "reasoning_budget":0,
+                    "chat_template_kwargs":{"enable_thinking":false}
+                });
                 if let Ok(v) = self.json(&url, tool).await
                     && let Some(f) = v.pointer("/choices/0/message/tool_calls/0/function")
                 {
-                    caps.tools = f["name"] == "ping"
-                        && f["arguments"]
-                            .as_str()
-                            .and_then(|s| serde_json::from_str::<Value>(s).ok())
-                            == Some(json!({}));
+                    caps.tools = f["name"] == "ping" && empty_tool_args(&f["arguments"]);
                 }
-                let schema = json!({"messages":[{"role":"user","content":"Return the requested object."}],"response_format":{"type":"json_schema","json_schema":{"name":"probe","strict":true,"schema":{"type":"object","properties":{"ok":{"type":"boolean","enum":[true]}},"required":["ok"],"additionalProperties":false}}},"max_tokens":32});
+                let schema = json!({
+                    "messages":[{"role":"user","content":"Return the requested object."}],
+                    "response_format":{"type":"json_schema","json_schema":{"name":"probe","strict":true,"schema":{"type":"object","properties":{"ok":{"type":"boolean","enum":[true]}},"required":["ok"],"additionalProperties":false}}},
+                    "max_tokens":64,
+                    "reasoning_budget":0,
+                    "chat_template_kwargs":{"enable_thinking":false}
+                });
                 if let Ok(v) = self.json(&url, schema).await {
                     caps.json_schema = v
                         .pointer("/choices/0/message/content")
@@ -244,4 +267,18 @@ fn checks_media_signature() {
     assert!(!image_header("iVBORw0KGgo!"));
     assert!(image_header("/9j/4AAQ"));
     assert!(image_header("iVBORw0KGgo="));
+}
+
+#[test]
+fn reasoning_models_pass_text_and_empty_tool_arg_checks() {
+    assert!(has_text(&json!({"content": "OK"})));
+    assert!(has_text(
+        &json!({"content": "", "reasoning_content": "thinking..."})
+    ));
+    assert!(has_text(&json!({"reasoning": "step 1"})));
+    assert!(!has_text(&json!({"content": "", "reasoning_content": ""})));
+    assert!(empty_tool_args(&json!("{}")));
+    assert!(empty_tool_args(&json!("")));
+    assert!(empty_tool_args(&json!({})));
+    assert!(!empty_tool_args(&json!("{\"x\":1}")));
 }
