@@ -140,18 +140,28 @@ impl CapabilityCanaryRunner {
                         delta |= v.pointer("/choices/0/delta").is_some_and(has_text);
                     }
                 }
-                let tool = json!({
-                    "messages":[{"role":"user","content":"Call ping with no arguments."}],
-                    "tools":[{"type":"function","function":{"name":"ping","parameters":{"type":"object","properties":{}}}}],
-                    "tool_choice":"required",
-                    "max_tokens":192,
-                    "reasoning_budget":0,
-                    "chat_template_kwargs":{"enable_thinking":false}
-                });
-                if let Ok(v) = self.json(&url, tool).await
-                    && let Some(f) = v.pointer("/choices/0/message/tool_calls/0/function")
-                {
-                    caps.tools = f["name"] == "ping" && empty_tool_args(&f["arguments"]);
+                for (tool_choice, temp) in [
+                    (json!("required"), 0.2),
+                    (json!({"type":"function","function":{"name":"ping"}}), 0.6),
+                ] {
+                    let tool = json!({
+                        "messages":[{"role":"user","content":"Call ping with no arguments."}],
+                        "tools":[{"type":"function","function":{"name":"ping","parameters":{"type":"object","properties":{}}}}],
+                        "tool_choice":tool_choice,
+                        "max_tokens":256,
+                        "temperature":temp,
+                        "repeat_penalty":1.2,
+                        "reasoning_budget":0,
+                        "chat_template_kwargs":{"enable_thinking":false}
+                    });
+                    if let Ok(v) = self.json(&url, tool).await
+                        && let Some(f) = v.pointer("/choices/0/message/tool_calls/0/function")
+                        && f["name"] == "ping"
+                        && empty_tool_args(&f["arguments"])
+                    {
+                        caps.tools = true;
+                        break;
+                    }
                 }
                 let schema = json!({
                     "messages":[{"role":"user","content":"Return the requested object."}],

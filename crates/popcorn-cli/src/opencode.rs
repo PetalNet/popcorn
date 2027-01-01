@@ -69,11 +69,17 @@ fn providers(base: &str, list: &Value, token_path: Option<&Path>) -> Result<Valu
             .filter(|&n| n > 0)
             .unwrap_or(32768);
         let max_out = (max_ctx / 4).clamp(1024, 4096);
+        let verified = binding
+            .pointer("/canaries/verified_at_unix")
+            .and_then(Value::as_i64)
+            .is_some_and(|t| t > 0);
+        let tools_disabled =
+            verified && binding.pointer("/canaries/tools").and_then(Value::as_bool) == Some(false);
         *counts.entry(key.clone()).or_insert(0) += 1;
         *model_counts.entry((alias, model)).or_insert(0) += 1;
-        entries.push((key, id, model, alias, max_ctx, max_out));
+        entries.push((key, id, model, alias, max_ctx, max_out, tools_disabled));
     }
-    for (key, id, model, alias, max_ctx, max_out) in entries {
+    for (key, id, model, alias, max_ctx, max_out, tools_disabled) in entries {
         let mut name = format!("Popcorn · {alias}");
         let key = if counts[&key] > 1 {
             name.push_str(&format!(" · {model}"));
@@ -85,9 +91,13 @@ fn providers(base: &str, list: &Value, token_path: Option<&Path>) -> Result<Valu
             format!("popcorn-{key}")
         };
         ensure!(output.get(&key).is_none(), "ambiguous provider ID {key}");
+        let mut entry = json!({"name":model,"limit":{"context":max_ctx,"output":max_out}});
+        if tools_disabled {
+            entry["tool_call"] = json!(false);
+        }
         output[key] = json!({"name":name,"npm":"@ai-sdk/openai-compatible",
             "options":{"baseURL":format!("{base}/e/{id}/v1"),"apiKey":api_key},
-            "models":{(model):{"name":model,"limit":{"context":max_ctx,"output":max_out}}}});
+            "models":{(model):entry}});
     }
     Ok(output)
 }

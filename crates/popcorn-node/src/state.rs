@@ -237,7 +237,7 @@ impl PopcornNode {
             {
                 let (ctx, layers, kv_heads) = if inst.model.size_bytes < 3_000_000_000 {
                     (32768, 28, 4)
-                } else if inst.model.size_bytes < 10_000_000_000 {
+                } else if inst.model.size_bytes < 17_500_000_000 {
                     (32768, 32, 4)
                 } else {
                     (16384, 48, 4)

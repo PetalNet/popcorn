@@ -434,11 +434,18 @@ impl PopcornNode {
                         )?;
                         return Ok(());
                     }
-                    Event::Failed { code, metrics, .. } => {
+                    Event::Failed {
+                        code,
+                        message,
+                        metrics,
+                    } => {
                         if let Some(start) = progress.started.take() {
                             observed.merge(start, metrics)?;
                         }
-                        return Err(Deny(code));
+                        return Err(match message {
+                            Some(msg) => NodeError::Wire(WireError::new(code, msg)),
+                            None => Deny(code),
+                        });
                     }
                     Event::Frame(Frame::Interrupted(e)) => {
                         if let Some(usage) = e.usage {

@@ -268,7 +268,7 @@ fn descriptor(file: &str, hash: String, size: u64, url: String, origin: Origin) 
                     (8192, 12, 12)
                 } else if size < 3_000_000_000 {
                     (32768, 28, 4)
-                } else if size < 10_000_000_000 {
+                } else if size < 17_500_000_000 {
                     (32768, 32, 4)
                 } else {
                     (16384, 48, 4)
