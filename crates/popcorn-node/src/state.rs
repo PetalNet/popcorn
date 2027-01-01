@@ -103,7 +103,44 @@ pub(crate) struct Target {
     pub run: Option<Run>,
     pub wake: Arc<Notify>,
     pub device: String,
+    pub member_targets: Vec<ComputeTargetId>,
 }
+impl Target {
+    fn new(info: ComputeTarget, pool: PhysicalMemoryPool, device: String) -> Self {
+        Self {
+            evaluator: rt::EligibilityEvaluator::new(info.sharing_profile),
+            info,
+            pool,
+            device,
+            member_targets: Vec::new(),
+            gate: Default::default(),
+            eligible: false,
+            worker: None,
+            run: None,
+            wake: Arc::new(Notify::new()),
+        }
+    }
+}
+
+fn combined_label(members: &[&Target]) -> String {
+    let first = members[0].info.label.trim();
+    if members.iter().all(|t| t.info.label.trim() == first) {
+        return format!("{}× {first} (Combined)", members.len());
+    }
+    let labels = members
+        .iter()
+        .map(|t| t.info.label.trim())
+        .collect::<Vec<_>>()
+        .join(" + ");
+    if labels.chars().count() > 53 {
+        return format!(
+            "{}… (Combined)",
+            labels.chars().take(52).collect::<String>()
+        );
+    }
+    format!("{labels} (Combined)")
+}
+
 pub(crate) struct Data {
     pub db: db::NodeState,
     pub registry: Registry,
@@ -231,6 +268,13 @@ impl PopcornNode {
         db.set_quiet_hours(&schedule)?;
         let mut targets = BTreeMap::new();
         let mut indices = BTreeMap::new();
+        let llama_devices = detect_llama_devices(&config);
+        let profile = |id: &ComputeTargetId| {
+            config
+                .sharing_profile_override
+                .or_else(|| registry.profiles.get(id).copied())
+                .unwrap_or(config.sharing_profile)
+        };
         for mut info in hw.targets {
             let pool = hw
                 .pools
@@ -238,14 +282,10 @@ impl PopcornNode {
                 .find(|x| x.pool_id == info.memory_pool_id)
                 .ok_or(Missing)?
                 .clone();
-            info.sharing_profile = config
-                .sharing_profile_override
-                .or_else(|| registry.profiles.get(&info.id).copied())
-                .unwrap_or(config.sharing_profile);
+            info.sharing_profile = profile(&info.id);
             if config.enable_cpu && info.backend == ComputeBackend::Cpu {
                 info.enabled = true
             }
-            let llama_devices = detect_llama_devices(&config);
             let prefix = match info.backend {
                 ComputeBackend::Cpu => "none",
                 ComputeBackend::Cuda => {
@@ -276,21 +316,61 @@ impl PopcornNode {
                 format!("{prefix}{index}")
             };
             *index += 1;
-            targets.insert(
-                info.id.clone(),
-                Target {
-                    evaluator: rt::EligibilityEvaluator::new(info.sharing_profile),
-                    info,
-                    pool,
-                    device,
-                    gate: Default::default(),
-                    eligible: false,
-                    worker: None,
-                    run: None,
-                    wake: Arc::new(Notify::new()),
-                },
-            );
+            targets.insert(info.id.clone(), Target::new(info, pool, device));
         }
+        // BTreeMap iteration keeps each device list in target ID order.
+        let mut groups = std::collections::HashMap::new();
+        for t in targets.values() {
+            if t.info.enabled
+                && !matches!(t.info.backend, ComputeBackend::Cpu | ComputeBackend::Metal)
+            {
+                groups
+                    .entry(t.info.backend)
+                    .or_insert_with(Vec::new)
+                    .push(t);
+            }
+        }
+        let mut combined = Vec::new();
+        for (backend, members) in groups {
+            if members.len() < 2 {
+                continue;
+            }
+            let name = format!("{backend:?}-combined").to_ascii_lowercase();
+            let id = ComputeTargetId::new(name.clone());
+            let pool_id = MemoryPoolId::new(name);
+            let sum = |bytes: fn(&Target) -> u64| {
+                members
+                    .iter()
+                    .map(|t| bytes(t))
+                    .fold(0, u64::saturating_add)
+            };
+            let info = ComputeTarget {
+                sharing_profile: profile(&id),
+                id,
+                backend,
+                label: combined_label(&members),
+                memory_pool_id: pool_id.clone(),
+                vram_bytes: sum(|t| t.info.vram_bytes),
+                reserve_bytes: sum(|t| t.info.reserve_bytes),
+                enabled: true,
+            };
+            let pool = PhysicalMemoryPool {
+                pool_id,
+                total_bytes: sum(|t| t.pool.total_bytes),
+                available_bytes: sum(|t| t.pool.available_bytes),
+                is_unified: false,
+                recommended_max_working_set_bytes: None,
+            };
+            let device = members
+                .iter()
+                .map(|t| t.device.as_str())
+                .collect::<Vec<_>>()
+                .join(",");
+            let mut target = Target::new(info, pool, device);
+            target.member_targets = members.iter().map(|t| t.info.id.clone()).collect();
+            combined.push((target.info.id.clone(), target));
+        }
+        targets.extend(combined);
         let data = Data {
             db,
             registry,

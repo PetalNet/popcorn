@@ -211,6 +211,7 @@ fn gpu_targets(status: &Value) -> Vec<GpuTarget> {
             target.label.push_str(&format!(" #{n}"));
         }
     }
+    targets.sort_by_key(|t| !t.id.ends_with("-combined"));
     targets
 }
 fn snapshot(
@@ -239,10 +240,9 @@ fn snapshot(
         d.quiet_now = status["quiet"] == "Quiet Hours";
     }
     let mut labels = std::collections::BTreeMap::new();
-    for t in rows(&status, "targets")
-        .iter()
-        .filter(|t| t["enabled"] != false)
-    {
+    for t in rows(&status, "targets").iter().filter(|t| {
+        t["enabled"] != false && !t["id"].as_str().unwrap_or_default().ends_with("-combined")
+    }) {
         *labels
             .entry(friendly(&field(t, "label"), "GPU"))
             .or_insert(0) += 1;
@@ -1160,6 +1160,37 @@ async fn control_wire_protocol() -> Result<()> {
         node.dispatch(cmd).await?;
     }
     server.await?
+}
+
+#[test]
+fn combined_target_is_first_but_only_physical_cards_count_toward_totals() {
+    let gpu = json!({"id":"cuda-0","label":"NVIDIA GeForce RTX 3060",
+        "vram_bytes":12_u64<<30,"reserve_bytes":1_u64<<30});
+    let mut second = gpu.clone();
+    second["id"] = json!("cuda-1");
+    let combined = json!({"id":"cuda-combined","label":"Combined",
+        "vram_bytes":24_u64<<30,"reserve_bytes":2_u64<<30});
+    let status = json!({"targets":[gpu,second,combined]});
+    let data = snapshot(
+        status,
+        Value::Null,
+        Value::Null,
+        Value::Null,
+        Value::Null,
+        Value::Null,
+    )
+    .unwrap();
+    let d = &data.devices[0];
+    assert_eq!(d.targets_summary, "2× NVIDIA GeForce RTX 3060 · 24 GB");
+    assert_eq!((d.vram_gb, d.reserve_gb), (24., 2.));
+    assert_eq!(
+        data.targets
+            .iter()
+            .map(|t| t.id.as_str())
+            .collect::<Vec<_>>(),
+        ["cuda-combined", "cuda-0", "cuda-1"]
+    );
+    assert_eq!(data.targets[0].vram_gb, 24.);
 }
 
 #[test]

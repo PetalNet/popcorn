@@ -325,7 +325,7 @@ impl Desktop {
                             if v.save_name(cx) {
                                 v.s.renaming = false;
                                 if v.s.onboarding_active && v.s.onboarding_step == 0 {
-                                    v.s.onboarding_step = 1;
+                                    v.go_to_step(1);
                                 }
                             }
                         }
@@ -466,15 +466,35 @@ impl Desktop {
         self.s.navigate(Page::Settings);
         self.s.message.clear()
     }
-    fn setup(&mut self) {
+    fn save_setup(&mut self, step: Option<usize>, paused: bool) {
+        self.prefs.onboarding_step = step;
+        self.prefs.onboarding_paused = paused;
+        self.save_prefs("");
+    }
+    fn go_to_step(&mut self, step: usize) {
+        self.s.advance_after_group = false;
+        self.s.onboarding_step = step;
+        self.save_setup(Some(step), false);
+    }
+    fn pause_setup(&mut self) {
+        self.save_setup(Some(self.s.onboarding_step), true);
+        self.s.advance_after_group = false;
+        self.s.onboarding_active = false;
+        self.s.qr = None;
+        self.s.navigate(Page::Home);
+    }
+    fn complete_setup(&mut self) {
+        self.save_setup(None, false);
+        self.send(Command::CompleteOnboarding(true));
+    }
+    fn setup(&mut self, step: usize) {
         let _ = self.tx.send(Command::DetectTools);
         self.fill_alias = Some(self.s.node().name.clone());
         self.s.onboarding_active = true;
-        self.s.onboarding_step = 0;
+        self.go_to_step(step);
         self.s.onboarding_collective_tab = 0;
         self.s.qr = None;
         self.s.sheet = Sheet::None;
-        self.s.message.clear()
     }
     pub fn receive(&mut self, e: Event, cx: &mut Cx) {
         let mut kind = ToastKind::Success;
@@ -484,8 +504,18 @@ impl Desktop {
         );
         match e {
             Event::Live(mut data) => {
-                if self.s.check_setup(&data) {
-                    self.fill_alias = Some(data.devices[0].name.clone())
+                let first_snapshot = !self.s.onboarding_auto_checked;
+                if self.s.check_setup(&data, &self.prefs) {
+                    self.fill_alias = Some(data.devices[0].name.clone());
+                }
+                if data.onboarding_completed {
+                    if self.prefs.onboarding_step.is_some() || self.prefs.onboarding_paused {
+                        self.save_setup(None, false);
+                    }
+                } else if first_snapshot
+                    && self.prefs.onboarding_step != Some(self.s.onboarding_step)
+                {
+                    self.save_setup(Some(self.s.onboarding_step), self.prefs.onboarding_paused);
                 }
                 if self.dragging && self.s.live {
                     data.devices[0].quota_gb = self.s.node().quota_gb;
@@ -623,6 +653,9 @@ impl Desktop {
                 self.s.message = "Collective joined.".into()
             }
             Event::Completed(saved) => {
+                if saved {
+                    self.s.data.onboarding_completed = true;
+                }
                 self.s.onboarding_active = false;
                 self.s.qr = None;
                 self.s.navigate(Page::Home);
@@ -723,7 +756,7 @@ impl Desktop {
             && self.s.onboarding_active
             && self.s.onboarding_step == 2
         {
-            self.s.onboarding_step = 3;
+            self.go_to_step(3);
         }
     }
     fn rail(&self, p: Palette, cx: &Cx) -> Div {

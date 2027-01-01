@@ -298,9 +298,41 @@ impl Desktop {
                 p.key,
             )));
         let empty = self.s.data.collectives.is_empty();
+        let step = self.s.onboarding_step;
         col()
+            .when(!self.s.data.onboarding_completed, |c| {
+                c.child(
+                    hero(p).bg(p.tonal).child(
+                        row()
+                            .flex_wrap()
+                            .child(
+                                col()
+                                    .gap_1()
+                                    .child(title("Finish setting up Popcorn"))
+                                    .child(label(
+                                        format!(
+                                            "Paused on Step {} of 5 ({})",
+                                            step + 1,
+                                            onboarding::STEPS[step]
+                                        ),
+                                        p,
+                                    )),
+                            )
+                            .child(space())
+                            .child(
+                                button("mark-done", "Mark done", cx, |v, _| v.complete_setup())
+                                    .bg(p.key),
+                            )
+                            .child(primary("resume", "Resume setup", p, cx, move |v, _| {
+                                v.setup(step)
+                            })),
+                    ),
+                )
+            })
             .when(
-                !self.prefs.banner_dismissed && (empty || self.s.data.installed.is_empty()),
+                self.s.data.onboarding_completed
+                    && !self.prefs.banner_dismissed
+                    && (empty || self.s.data.installed.is_empty()),
                 |c| {
                     c.child(
                         panel(p)

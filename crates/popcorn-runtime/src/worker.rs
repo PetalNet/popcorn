@@ -45,7 +45,7 @@ pub struct WorkerConfig {
     pub kind: WorkloadKind,
     pub model: PathBuf,
     pub context: u32,
-    /// llama.cpp device from --list-devices, or "none" for explicit CPU.
+    /// Comma-separated llama.cpp devices from --list-devices, or "none" for explicit CPU.
     pub device: Option<String>,
     pub binary: Option<PathBuf>,
     pub managed_dir: Option<PathBuf>,
@@ -58,7 +58,7 @@ pub struct WorkerConfig {
 }
 impl WorkerConfig {
     /// Construct a llama.cpp configuration from a selected, enabled Compute Target.
-    /// The device is the exact name from this binary's --list-devices output.
+    /// Use exact device names from this binary's --list-devices output.
     pub fn for_llama_target(
         model: impl Into<PathBuf>,
         descriptor: &popcorn_core::ModelDescriptor,
@@ -97,15 +97,36 @@ impl WorkerConfig {
             .device
             .as_deref()
             .ok_or(Invalid("missing backend device"))?;
-        let valid = match target.backend {
-            ComputeBackend::Cpu => device == "none",
-            ComputeBackend::Metal => device.starts_with("MTL") || device.starts_with("Metal"),
-            ComputeBackend::Cuda => device.starts_with("CUDA") || device.starts_with("Vulkan"),
-            ComputeBackend::Vulkan => device.starts_with("Vulkan"),
-            ComputeBackend::Rocm => device.starts_with("ROCm") || device.starts_with("HIP"),
+        let prefixes: &[&str] = match target.backend {
+            ComputeBackend::Cpu => &[],
+            ComputeBackend::Metal => &["MTL", "Metal"],
+            ComputeBackend::Cuda => &["CUDA", "Vulkan"],
+            ComputeBackend::Vulkan => &["Vulkan"],
+            ComputeBackend::Rocm => &["ROCm", "HIP"],
         };
-        if !valid || device.contains(',') {
-            return Err(Invalid("invalid backend device"));
+        if target.backend == ComputeBackend::Cpu {
+            if device != "none" {
+                return Err(Invalid("invalid backend device"));
+            }
+        } else {
+            let prefix = prefixes
+                .iter()
+                .copied()
+                .find(|prefix| device.starts_with(prefix))
+                .ok_or(Invalid("invalid backend device"))?;
+            if device.contains(',') {
+                let combined_id = format!("{:?}-combined", target.backend).to_ascii_lowercase();
+                if target.id.as_str() != combined_id
+                    || target.backend == ComputeBackend::Metal
+                    || !device.split(',').all(|name| {
+                        name.strip_prefix(prefix).is_some_and(|index| {
+                            !index.is_empty() && index.bytes().all(|b| b.is_ascii_digit())
+                        })
+                    })
+                {
+                    return Err(Invalid("invalid backend device list"));
+                }
+            }
         }
         self.binding = Some(Binding {
             model: self.model.clone(),

@@ -447,6 +447,7 @@ impl PopcornNode {
         .await;
     }
     pub(crate) async fn publish(&self, c: &CollectiveHandle) -> Result<()> {
+        let current_targets: Vec<_> = self.targets().into_iter().map(|t| t.id).collect();
         {
             let mut g = c.lock();
             let m = &g.membership;
@@ -458,8 +459,13 @@ impl PopcornNode {
             }) {
                 return Err(PqcError::Revoked.into());
             }
-            if d.expires_at_unix <= now() + 86400 {
+            if d.expires_at_unix <= now() + 86400
+                || current_targets
+                    .iter()
+                    .any(|id| !d.allowed_targets.contains(id))
+            {
                 let mut body = d.clone();
+                body.allowed_targets = current_targets;
                 body.serial = body.serial.checked_add(1).ok_or(PqcError::Time)?;
                 body.issuer = m.roster.issuer(c.member_id())?;
                 body.issued_at_unix = now();

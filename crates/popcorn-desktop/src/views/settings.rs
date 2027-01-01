@@ -265,8 +265,28 @@ impl Desktop {
                                 Desktop::theme,
                             ))
                             .child(space())
+                            .when(!self.s.data.onboarding_completed, |r| {
+                                let step = self.s.onboarding_step;
+                                r.child(primary(
+                                    "resume",
+                                    format!("Resume setup (Step {} of 5)", step + 1),
+                                    p,
+                                    cx,
+                                    move |v, _| v.setup(step),
+                                ))
+                            })
                             .child(
-                                button("guide", "Run Setup Guide", cx, |v, _| v.setup()).bg(p.key),
+                                button(
+                                    "guide",
+                                    if self.s.data.onboarding_completed {
+                                        "Run Setup Guide"
+                                    } else {
+                                        "Start from Step 1"
+                                    },
+                                    cx,
+                                    |v, _| v.setup(0),
+                                )
+                                .bg(p.key),
                             ),
                     ),
             )

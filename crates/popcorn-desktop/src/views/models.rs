@@ -61,6 +61,9 @@ impl Desktop {
                     move |v, _| v.s.target = i,
                 )
             }))
+            .when(self.s.target_id().ends_with("-combined"), |r| {
+                r.child(tag("Splits large models across all GPUs", p.muted, p.key))
+            })
     }
     pub(super) fn load_catalog(&mut self, index: usize, value: String) {
         let value = value.trim().to_owned();

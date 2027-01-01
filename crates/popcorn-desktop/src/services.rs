@@ -260,6 +260,7 @@ pub async fn install_update(asset_name: &str, download_url: &str) -> Result<std:
         std::process::id(),
         chrono::Utc::now().timestamp_micros()
     ));
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
     {
@@ -329,6 +330,10 @@ fn launch_installer(dir: &Path, path: &Path) -> Result<std::process::Child> {
         use std::os::windows::process::CommandExt;
         let script = dir.join("install.ps1");
         write_new(&script, include_bytes!("install.ps1"))?;
+        let install_dir = env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(Path::to_path_buf))
+            .unwrap_or_else(|| PathBuf::from(""));
         let mut cmd = Command::new("powershell.exe");
         cmd.creation_flags(0x08000200)
             .args([
@@ -339,7 +344,8 @@ fn launch_installer(dir: &Path, path: &Path) -> Result<std::process::Child> {
                 "-File",
             ])
             .arg(script)
-            .arg(path);
+            .arg(path)
+            .arg(install_dir);
         cmd
     };
     #[cfg(any(target_os = "macos", windows))]
@@ -666,6 +672,7 @@ fn codex_config(old: &[u8], popcorn: &Path) -> Result<String> {
         std::process::id(),
         chrono::Utc::now().timestamp_micros()
     ));
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
     {
@@ -841,6 +848,8 @@ fn desktop_preferences_round_trip() -> Result<()> {
         auto_update: true,
         banner_dismissed: true,
         dark_mode: Some(false),
+        onboarding_step: Some(3),
+        onboarding_paused: true,
     };
     prefs.save(&dir)?;
     assert_eq!(DesktopPrefs::load(&dir), prefs);
@@ -860,6 +869,10 @@ pub struct DesktopPrefs {
     pub auto_update: bool,
     pub banner_dismissed: bool,
     pub dark_mode: Option<bool>,
+    #[serde(default)]
+    pub onboarding_step: Option<usize>,
+    #[serde(default)]
+    pub onboarding_paused: bool,
 }
 impl DesktopPrefs {
     pub fn load(dir: &Path) -> Self {

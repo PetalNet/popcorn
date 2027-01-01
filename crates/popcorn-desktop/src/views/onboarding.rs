@@ -1,5 +1,7 @@
 use super::*;
 
+pub(super) const STEPS: [&str; 5] = ["Name", "Sharing", "Group", "Models", "Connect"];
+
 pub(super) const PROFILES: [(&str, &str); 3] = [
     ("Auto", "When idle"),
     ("Dedicated", "Always ready"),
@@ -16,24 +18,18 @@ impl Desktop {
             .child(tag(format!("Step {} of 5", step + 1), p.muted, p.key))
             .child(space())
             .child(
-                button("skip", "Skip setup", cx, |v, _| {
-                    v.send(Command::CompleteOnboarding(true))
-                })
-                .text_color(p.muted),
+                button("pause-setup", "Finish later", cx, |v, _| v.pause_setup())
+                    .text_color(p.muted),
             );
-        let offset = self.motion.step_offset();
-        let progress = div()
+        let offset = self.motion.step_offset().clamp(-1., 1.);
+        let progress = row()
             .flex_shrink_0()
-            .h(px(5.))
-            .rounded_full()
-            .bg(p.line)
-            .child(
-                div()
-                    .h_full()
-                    .rounded_full()
-                    .bg(p.blue)
-                    .w(relative((step as f32 + 1. - offset) / 5.)),
-            );
+            .children(STEPS.into_iter().enumerate().map(|(i, name)| {
+                chip(("setup-step", i), name, i == step, p, cx, move |v, _| {
+                    v.go_to_step(i)
+                })
+                .flex_1()
+            }));
         let heading = |s: &'static str| title(s).text_size(px(22.));
         let area = match step {
             0 => Area::Name,
@@ -257,14 +253,7 @@ impl Desktop {
             .border_color(p.line)
             .pt(px(12.))
             .when(step > 0, |r| {
-                r.child(
-                    button("back", "Back", cx, |v, _| {
-                        v.s.advance_after_group = false;
-                        v.s.onboarding_step -= 1;
-                        v.s.message.clear()
-                    })
-                    .bg(p.key),
-                )
+                r.child(button("back", "Back", cx, move |v, _| v.go_to_step(step - 1)).bg(p.key))
             })
             .child(space())
             .child(primary(
@@ -284,14 +273,14 @@ impl Desktop {
                 cx,
                 move |v, cx| {
                     if step == 4 {
-                        v.send(Command::CompleteOnboarding(true))
+                        v.complete_setup()
                     } else if step == 2 {
                         if !v.s.data.collectives.is_empty() {
                             v.s.group_busy = false;
                             v.s.advance_after_group = false;
                             v.paste = Some(String::new());
                             v.fill_group = Some(String::new());
-                            v.s.onboarding_step = 3;
+                            v.go_to_step(3);
                             return;
                         }
                         if v.s.group_busy {
@@ -309,7 +298,7 @@ impl Desktop {
                             v.join(cx);
                             v.s.advance_after_group = v.s.group_busy;
                         } else {
-                            v.s.onboarding_step = 3;
+                            v.go_to_step(3);
                         }
                     } else if step != 0 || v.save_name(cx) {
                         if step == 1 {
@@ -319,7 +308,7 @@ impl Desktop {
                                 .map(|s| s.trim().to_owned())
                                 .filter(|s| sheets::valid_ticket(s).is_some());
                         }
-                        v.s.onboarding_step += 1
+                        v.go_to_step(step + 1)
                     }
                 },
             ));

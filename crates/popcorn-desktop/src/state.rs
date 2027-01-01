@@ -1,3 +1,4 @@
+use crate::services::DesktopPrefs;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -389,13 +390,15 @@ impl State {
             _ => Command::Accept(id, anyway),
         }
     }
-    pub fn check_setup(&mut self, data: &Snapshot) -> bool {
+    pub fn check_setup(&mut self, data: &Snapshot, prefs: &DesktopPrefs) -> bool {
         if self.onboarding_auto_checked {
             return false;
         }
         self.onboarding_auto_checked = true;
-        self.onboarding_active = !data.onboarding_completed;
-        self.onboarding_step = 0;
+        self.onboarding_active = !data.onboarding_completed && !prefs.onboarding_paused;
+        if !data.onboarding_completed {
+            self.onboarding_step = prefs.onboarding_step.unwrap_or(0).min(4);
+        }
         self.onboarding_active
     }
     #[cfg(test)]
@@ -676,19 +679,39 @@ impl Command {
 }
 
 #[test]
+fn setup_restores_progress_and_respects_pause() {
+    for (saved, paused, step) in [
+        (None, false, 0),
+        (Some(2), false, 2),
+        (Some(99), false, 4),
+        (Some(3), true, 3),
+    ] {
+        let prefs = DesktopPrefs {
+            onboarding_step: saved,
+            onboarding_paused: paused,
+            ..Default::default()
+        };
+        let mut state = State::default();
+        assert_eq!(state.check_setup(&Snapshot::default(), &prefs), !paused);
+        assert_eq!(state.onboarding_active, !paused);
+        assert_eq!(state.onboarding_step, step);
+    }
+}
+
+#[test]
 fn setup_is_checked_only_once_per_session() {
     let mut s = State::default();
     let mut data = Snapshot::default();
-    assert!(s.check_setup(&data));
+    assert!(s.check_setup(&data, &DesktopPrefs::default()));
     s.onboarding_step = 3;
-    assert!(!s.check_setup(&data));
+    assert!(!s.check_setup(&data, &DesktopPrefs::default()));
     assert_eq!(s.onboarding_step, 3);
     s.onboarding_active = false;
-    assert!(!s.check_setup(&data));
+    assert!(!s.check_setup(&data, &DesktopPrefs::default()));
     assert!(!s.onboarding_active);
     data.onboarding_completed = true;
     let mut returning = State::default();
-    assert!(!returning.check_setup(&data));
+    assert!(!returning.check_setup(&data, &DesktopPrefs::default()));
     assert!(returning.onboarding_auto_checked && !returning.onboarding_active);
 }
 

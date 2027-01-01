@@ -54,6 +54,10 @@ struct Progress {
     accounting: Option<Accounting>,
 }
 
+fn overlaps(a: &state::Target, b: &state::Target) -> bool {
+    a.member_targets.contains(&b.info.id) || b.member_targets.contains(&a.info.id)
+}
+
 fn check_admission(t: &state::Target, kind: WorkloadKind) -> Result<()> {
     let estimate = kind.default_gentle_wake_grace_seconds();
     match t.evaluator.schedule.can_admit_at_tz(Local::now(), estimate) {
@@ -627,8 +631,24 @@ impl PopcornNode {
             body,
             audio,
         )?;
-        let t = s.targets.get_mut(&i.target).ok_or(Missing)?;
+        let t = s.targets.get(&i.target).ok_or(Missing)?;
         check_admission(t, b.workload_kind)?;
+        // Check every member before evicting any idle worker.
+        let mut evict = Vec::new();
+        for other in s.targets.values().filter(|other| overlaps(t, other)) {
+            if other.run.is_some() {
+                return Err(Deny(Code::QueueFull));
+            }
+            if other.worker.is_some() {
+                evict.push(other.info.id.clone());
+            }
+        }
+        for id in evict {
+            if let Some((_, w)) = s.targets.get_mut(&id).and_then(|other| other.worker.take()) {
+                w.hard_reap();
+            }
+        }
+        let t = s.targets.get_mut(&i.target).ok_or(Missing)?;
         let m = &i.model;
         let identity = format!("{}:{}:{:?}", m.sha256, m.revision, m.workload_kind);
         if let Some((key, w)) = &t.worker
@@ -764,5 +784,184 @@ impl Completion {
             "choices":[{"index":0,"message":message,"finish_reason":self.finish_reason.as_deref().unwrap_or("stop")}],
             "usage":self.usage
         })
+    }
+}
+
+#[cfg(test)]
+mod multi_gpu_tests {
+    use super::*;
+
+    async fn gpu_node(dir: &Path, count: usize) -> PopcornNode {
+        let mut hw = HardwareSnapshot {
+            cpu_name: "CPU".into(),
+            os_name: "Test".into(),
+            total_ram_bytes: 32 << 30,
+            targets: Vec::new(),
+            pools: Vec::new(),
+        };
+        for index in 0..count {
+            let pool_id = MemoryPoolId::new(format!("gpu-{index}"));
+            hw.pools.push(PhysicalMemoryPool {
+                pool_id: pool_id.clone(),
+                total_bytes: 12 << 30,
+                available_bytes: 11 << 30,
+                is_unified: false,
+                recommended_max_working_set_bytes: None,
+            });
+            hw.targets.push(ComputeTarget {
+                id: ComputeTargetId::new(format!("cuda-{index}")),
+                label: " GPU ".into(),
+                backend: ComputeBackend::Cuda,
+                memory_pool_id: pool_id,
+                vram_bytes: 12 << 30,
+                reserve_bytes: 1 << 30,
+                sharing_profile: SharingProfile::Auto,
+                enabled: true,
+            });
+        }
+        let mut worker = rt::WorkerConfig::new(ChatCompletions, "");
+        worker.binary = Some(dir.join("missing-llama-server"));
+        let config = NodeConfig {
+            data_dir: dir.into(),
+            workers: BTreeMap::from([(ChatCompletions, worker)]),
+            sharing_profile_override: Some(SharingProfile::Dedicated),
+            activity_monitor: Arc::new(rt::MockActivityMonitor(rt::ActivitySnapshot::default())),
+            enable_mdns_lan: false,
+            ..Default::default()
+        };
+        PopcornNode::with_hardware(config, hw).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn single_gpu_has_no_combined_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let node = gpu_node(dir.path(), 1).await;
+        assert_eq!(node.targets().len(), 1);
+        assert_eq!(node.targets()[0].id.as_str(), "cuda-0");
+        node.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn large_model_fits_only_on_combined_gpus() {
+        let dir = tempfile::tempdir().unwrap();
+        let node = gpu_node(dir.path(), 2).await;
+        let mut model = rt::ModelCatalogManager::bundled().remove(0);
+        model.size_bytes = 16 << 30;
+        {
+            let s = node.lock();
+            assert_eq!(s.targets.len(), 3);
+            let combined = &s.targets[&ComputeTargetId::new("cuda-combined")];
+            assert_eq!(combined.info.label, "2× GPU (Combined)");
+            assert_eq!(combined.info.vram_bytes, 24 << 30);
+            assert_eq!(combined.info.reserve_bytes, 2 << 30);
+            assert_eq!(combined.pool.total_bytes, 24 << 30);
+            assert_eq!(combined.pool.available_bytes, 22 << 30);
+            assert_eq!(combined.device, "CUDA0,CUDA1");
+            assert_eq!(
+                combined.member_targets,
+                [
+                    ComputeTargetId::new("cuda-0"),
+                    ComputeTargetId::new("cuda-1")
+                ]
+            );
+            assert_eq!(
+                evaluate_fit(&model, &combined.pool, &combined.info, 1).tier,
+                FitTier::GreatFit
+            );
+            for id in &combined.member_targets {
+                let gpu = &s.targets[id];
+                assert!(gpu.member_targets.is_empty());
+                assert_eq!(
+                    evaluate_fit(&model, &gpu.pool, &gpu.info, 1).tier,
+                    FitTier::WontFit
+                );
+            }
+        }
+        node.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn publish_rotates_delegation_once_for_new_combined_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let node = gpu_node(dir.path(), 2).await;
+        let id = ComputeTargetId::new("cuda-combined");
+        // Enroll with the individual GPU IDs an older node would have advertised.
+        let combined = node.lock().targets.remove(&id).unwrap();
+        let summary = node
+            .create_collective("Test", AdmissionPolicy::AnyMember)
+            .await
+            .unwrap();
+        let group = node.collective(summary.collective_id).unwrap();
+        let serial = group.lock().membership.delegation.body.serial;
+        node.lock().targets.insert(id.clone(), combined);
+        for _ in 0..2 {
+            node.publish(&group).await.unwrap();
+            let g = group.lock();
+            let body = &g.membership.delegation.body;
+            assert_eq!(body.serial, serial + 1);
+            assert!(body.allowed_targets.contains(&id));
+            assert_eq!(body.allowed_targets.len(), 3);
+        }
+        node.shutdown().await;
+    }
+
+    fn binding(node: &PopcornNode, id: &str) -> (Installation, EndpointBinding) {
+        let model = rt::ModelCatalogManager::bundled().remove(0);
+        let b = EndpointBinding {
+            binding_id: BindingId::generate(),
+            collective_id: CollectiveId([1; 32]),
+            node_id: NodeId([2; 48]),
+            node_alias: "test".into(),
+            target_id: id.into(),
+            model_id: model.id.clone(),
+            model_revision: model.revision.clone(),
+            model_sha256: model.sha256.clone(),
+            workload_kind: model.workload_kind,
+            canaries: models::unknown(),
+            created_at_unix: now(),
+            superseded_at_unix: None,
+        };
+        node.lock().register(b.clone(), None).unwrap();
+        (
+            Installation {
+                model,
+                path: "test.gguf".into(),
+                target: id.into(),
+                pin: false,
+                provenance: String::new(),
+            },
+            b,
+        )
+    }
+
+    #[tokio::test]
+    async fn overlapping_workers_reject_active_runs_and_reap_idle_workers() {
+        let dir = tempfile::tempdir().unwrap();
+        let node = gpu_node(dir.path(), 2).await;
+        let (single, a) = binding(&node, "cuda-0");
+        let (_, b) = binding(&node, "cuda-1");
+        let (combined, c) = binding(&node, "cuda-combined");
+        let idle = node.worker(&single, &a, &json!({}), &[]).unwrap();
+        let generation = idle.load_gen();
+        node.lock().targets.get_mut(&b.target_id).unwrap().run = Some(Run {
+            binding: b.clone(),
+            requester: "test".into(),
+            start: Instant::now(),
+            tokens: 0,
+        });
+        assert!(matches!(
+            node.worker(&combined, &c, &json!({}), &[]),
+            Err(Deny(Code::QueueFull))
+        ));
+        assert_eq!(idle.load_gen(), generation);
+        node.lock().targets.get_mut(&b.target_id).unwrap().run = None;
+        let shared = node.worker(&combined, &c, &json!({}), &[]).unwrap();
+        assert!(idle.load_gen() > generation);
+        assert!(node.lock().targets[&a.target_id].worker.is_none());
+        let generation = shared.load_gen();
+        node.worker(&single, &a, &json!({}), &[]).unwrap();
+        assert!(shared.load_gen() > generation);
+        assert!(node.lock().targets[&c.target_id].worker.is_none());
+        node.shutdown().await;
     }
 }

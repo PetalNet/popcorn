@@ -99,6 +99,9 @@ impl WorkerConfig {
                             "--n-gpu-layers",
                             if device == "none" { "0" } else { "all" },
                         ]);
+                        if device.contains(',') {
+                            cmd.args(["--split-mode", "layer"]);
+                        }
                     }
                     if self.kind == Embeddings {
                         cmd.arg("--embedding");
@@ -240,6 +243,36 @@ mod windows {
         pub fn terminate(&self) {
             unsafe {
                 TerminateJobObject(self.0.as_raw_handle(), 1);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn llama_splits_layers_only_for_device_lists() {
+        for kind in [ChatCompletions, Embeddings] {
+            for device in ["CUDA0", "none", "CUDA0,CUDA1", "Vulkan0,Vulkan1"] {
+                let mut config = WorkerConfig::new(kind, "model.gguf");
+                config.binary = Some("llama-server".into());
+                config.device = Some(device.into());
+                let command = config.command(8080).unwrap();
+                let args: Vec<_> = command
+                    .get_args()
+                    .map(|arg| arg.to_str().unwrap())
+                    .collect();
+                assert!(args.windows(2).any(|pair| pair == ["--device", device]));
+                if device.contains(',') {
+                    assert!(
+                        args.windows(2)
+                            .any(|pair| pair == ["--split-mode", "layer"])
+                    );
+                } else {
+                    assert!(!args.contains(&"--split-mode"));
+                }
             }
         }
     }
