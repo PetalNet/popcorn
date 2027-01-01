@@ -183,6 +183,31 @@ impl Desktop {
                     .child(space())
                     .child(button(("invite", i), "Invite", cx, move |v, _| v.invite(i)).bg(p.key)),
             );
+            for peer in &g.peers {
+                let models_text = if peer.model_count == 1 {
+                    "1 model".into()
+                } else {
+                    format!("{} models", peer.model_count)
+                };
+                groups = groups.child(
+                    row()
+                        .flex_wrap()
+                        .py(px(8.))
+                        .pl(px(12.))
+                        .border_t_1()
+                        .border_color(p.line)
+                        .child(hardware_glyph(&peer.target_label, px(16.), p.muted))
+                        .child(peer.node_alias.clone())
+                        .child(label(format!("· {}", peer.target_label), p))
+                        .child(space())
+                        .child(label(models_text, p))
+                        .child(match peer.state.as_str() {
+                            "Ready" => tag("Ready", p.green, p.good),
+                            "Busy" | "Quiet" => tag(peer.state.clone(), p.amber, p.warn),
+                            _ => tag(peer.state.clone(), p.muted, p.key),
+                        }),
+                );
+            }
             for fp in &g.pending_redemptions {
                 let approve = Command::Confirm(g.id.clone(), fp.clone(), true);
                 let deny = Command::Confirm(g.id.clone(), fp.clone(), false);

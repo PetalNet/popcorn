@@ -271,6 +271,12 @@ impl Desktop {
                 "continue",
                 if step == 4 {
                     "Finish & Open Popcorn"
+                } else if step == 2 && self.s.group_busy {
+                    if self.s.onboarding_collective_tab == 1 {
+                        "Joining…"
+                    } else {
+                        "Creating…"
+                    }
                 } else {
                     "Continue"
                 },
@@ -280,6 +286,14 @@ impl Desktop {
                     if step == 4 {
                         v.send(Command::CompleteOnboarding(true))
                     } else if step == 2 {
+                        if !v.s.data.collectives.is_empty() {
+                            v.s.group_busy = false;
+                            v.s.advance_after_group = false;
+                            v.paste = Some(String::new());
+                            v.fill_group = Some(String::new());
+                            v.s.onboarding_step = 3;
+                            return;
+                        }
                         if v.s.group_busy {
                             v.s.advance_after_group = true;
                             return;
@@ -288,14 +302,15 @@ impl Desktop {
                             && !v.collective_name.read(cx).value().trim().is_empty()
                         {
                             v.create(cx);
+                            v.s.advance_after_group = v.s.group_busy;
                         } else if v.s.onboarding_collective_tab == 1
-                            && !v.ticket.read(cx).value().trim().is_empty()
+                            && sheets::valid_ticket(v.ticket.read(cx).value().trim()).is_some()
                         {
                             v.join(cx);
+                            v.s.advance_after_group = v.s.group_busy;
                         } else {
-                            v.s.onboarding_step += 1;
+                            v.s.onboarding_step = 3;
                         }
-                        v.s.advance_after_group = v.s.group_busy;
                     } else if step != 0 || v.save_name(cx) {
                         if step == 1 {
                             v.clipboard_ticket = cx

@@ -112,6 +112,14 @@ pub struct Run {
     pub combined: bool,
     pub vram: [f32; 4],
 }
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct PeerInfo {
+    pub node_alias: String,
+    pub target_label: String,
+    pub state: String,
+    pub model_count: usize,
+}
 #[derive(Default, Deserialize)]
 pub struct Collective {
     pub id: String,
@@ -120,6 +128,8 @@ pub struct Collective {
     pub summary: String,
     #[serde(default)]
     pub pending_redemptions: Vec<String>,
+    #[serde(default)]
+    pub peers: Vec<PeerInfo>,
 }
 #[derive(Default, Deserialize)]
 #[serde(default)]
@@ -426,6 +436,7 @@ impl State {
             }
             Command::Create(name) => self.data.collectives.push(Collective {
                 pending_redemptions: vec![],
+                peers: vec![],
                 id: name.clone(),
                 name: name.clone(),
                 summary: "Sample Collective".into(),
@@ -475,6 +486,7 @@ fn sample() -> Snapshot {
     ] {
         data.collectives.push(Collective {
             pending_redemptions: vec![],
+            peers: vec![],
             id: id.into(),
             name: id.into(),
             summary: summary.into(),

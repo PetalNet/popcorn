@@ -38,14 +38,16 @@ impl Desktop {
         if valid_ticket(&token).is_some() {
             self.send(Command::JoinCollective(token))
         } else {
-            self.s.message = "Invalid or expired invite.".into()
+            self.s.message = "Invalid or expired invite.".into();
+            self.motion.notify(self.s.message.clone(), ToastKind::Error);
         }
     }
 
     pub(super) fn create(&mut self, cx: &Cx) {
         let name = self.collective_name.read(cx).value().trim().to_owned();
         if name.is_empty() {
-            self.s.message = "Enter a Collective name first.".into()
+            self.s.message = "Enter a Collective name first.".into();
+            self.motion.notify(self.s.message.clone(), ToastKind::Error);
         } else {
             self.send(Command::Create(name))
         }
@@ -56,7 +58,8 @@ impl Desktop {
             self.send(Command::Quiet(a, b));
             self.s.quiet_custom_open = false
         } else {
-            self.s.message = "Use different times, like 23:00–07:00".into()
+            self.s.message = "Use different times, like 23:00–07:00".into();
+            self.motion.notify(self.s.message.clone(), ToastKind::Error);
         }
     }
 
@@ -136,6 +139,7 @@ impl Desktop {
         let value = self.alias.read(cx).value().trim().to_owned();
         if value.is_empty() {
             self.s.message = "Give this computer a name first.".into();
+            self.motion.notify(self.s.message.clone(), ToastKind::Error);
             return false;
         }
         if value != self.s.node().name {
@@ -151,9 +155,17 @@ impl Desktop {
                     .min_w_0()
                     .child(Input::new(&self.collective_name)),
             )
-            .child(primary("create", "Create Collective", p, cx, |v, cx| {
-                v.create(cx)
-            }))
+            .child(primary(
+                "create",
+                if self.s.group_busy {
+                    "Creating…"
+                } else {
+                    "Create Collective"
+                },
+                p,
+                cx,
+                |v, cx| v.create(cx),
+            ))
     }
     pub(super) fn join_form(&self, p: Palette, cx: &Cx) -> Div {
         col()
@@ -169,15 +181,24 @@ impl Desktop {
                                 .map(|s| s.trim().to_owned())
                                 .filter(|s| valid_ticket(s).is_some());
                             if v.paste.is_none() {
-                                v.s.message = "Copy a valid invite first.".into()
+                                v.s.message = "Copy a valid invite first.".into();
+                                v.motion.notify(v.s.message.clone(), ToastKind::Error);
                             }
                         })
                         .bg(p.key),
                     )
                     .child(space())
-                    .child(primary("join", "Join Collective", p, cx, |v, cx| {
-                        v.join(cx)
-                    })),
+                    .child(primary(
+                        "join",
+                        if self.s.group_busy {
+                            "Joining…"
+                        } else {
+                            "Join Collective"
+                        },
+                        p,
+                        cx,
+                        |v, cx| v.join(cx),
+                    )),
             )
     }
     pub(super) fn ticket_card(&self, p: Palette, cx: &Cx) -> Div {
@@ -308,6 +329,7 @@ impl Desktop {
                     .child(div().flex_1().min_w_0().child(Input::new(&self.request)))
                     .child(
                         button("hf-dialog", "Search Hugging Face", cx, |v, cx| {
+                            v.selection = None;
                             v.load_catalog(1, v.request.read(cx).value().to_string())
                         })
                         .bg(p.selected)
@@ -323,7 +345,16 @@ impl Desktop {
                     .flex_wrap()
                     .child(tag(format!("Source: {}", m.catalog), p.on_key, p.selected))
                     .child(mono(model_size(m.size_gb)))
-                    .child(fit_badge(m, self.s.target_id(), p)),
+                    .child(fit_badge(m, self.s.target_id(), p))
+                    .child(space())
+                    .child(
+                        button("clear-pick", "Change", cx, |v, _| {
+                            v.selection = None;
+                            v.fill_request = Some(String::new());
+                        })
+                        .h(px(30.))
+                        .bg(p.subcard),
+                    ),
             );
         } else {
             let q = self.request.read(cx).value().trim().to_lowercase();
@@ -375,20 +406,39 @@ impl Desktop {
         form.child(label("Requests expire after 14 days.", p))
             .child(primary("request", "Send Model Request", p, cx, |v, cx| {
                 let name = v.request.read(cx).value().trim().to_owned();
-                let Some(model) = v.selection.as_ref().or_else(|| {
-                    v.s.data
-                        .models
-                        .iter()
-                        .chain(v.s.extra.iter().flatten())
+                let q = name.to_lowercase();
+                let picked = v.selection.clone().or_else(|| {
+                    let all: Vec<_> =
+                        v.s.extra
+                            .iter()
+                            .flatten()
+                            .chain(v.s.data.models.iter())
+                            .collect();
+                    all.iter()
                         .find(|m| m.id == name || m.name.eq_ignore_ascii_case(&name))
-                }) else {
-                    v.s.message = "Choose a model from the list.".into();
+                        .copied()
+                        .or_else(|| {
+                            if q.is_empty() {
+                                return None;
+                            }
+                            let mut matches = all.into_iter().filter(|m| {
+                                m.name.to_lowercase().contains(&q)
+                                    || m.id.to_lowercase().contains(&q)
+                            });
+                            let first = matches.next()?;
+                            matches.next().is_none().then_some(first)
+                        })
+                        .cloned()
+                });
+                let Some(model) = picked else {
+                    v.s.message = "Pick a model from the list first.".into();
+                    v.motion.notify(v.s.message.clone(), ToastKind::Error);
                     return;
                 };
                 if let Some(g) = v.s.data.collectives.get(v.s.collective) {
-                    let cmd = match model.descriptor.clone() {
+                    let cmd = match model.descriptor {
                         Some(m) => Command::Propose(g.id.clone(), Box::new(m)),
-                        None => Command::Request(g.id.clone(), model.id.clone()),
+                        None => Command::Request(g.id.clone(), model.id),
                     };
                     v.send(cmd);
                     v.dismiss();

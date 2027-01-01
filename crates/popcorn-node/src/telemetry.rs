@@ -379,10 +379,37 @@ impl PopcornNode {
             .groups
             .values()
             .map(|c| {
+                let g = c.lock();
+                let connected_peers: Vec<_> = g
+                    .peers
+                    .iter()
+                    .filter(|(_, p)| p.auth.delegation.body.scope == DelegationScope::Worker)
+                    .map(|(node_id, p)| {
+                        let offers: Vec<_> = g
+                            .offers
+                            .iter()
+                            .filter(|((nid, _), o)| nid == node_id && !o.is_expired_at(now()))
+                            .map(|(_, o)| {
+                                json!({
+                                    "target_label": o.target_label,
+                                    "state": o.state,
+                                    "model_count": o.models.len(),
+                                })
+                            })
+                            .collect();
+                        json!({
+                            "node_alias": p.auth.delegation.body.node_alias,
+                            "targets": offers,
+                        })
+                    })
+                    .collect();
                 json!({
-                    "collective_id": c.id, "endpoint_id": c.endpoint.id().to_string(),
-                    "endpoint_addr":c.endpoint_addr(), "listen_addresses": c.endpoint.bound_sockets(),
-                "pending_redemptions":c.lock().confirmations.keys().cloned().collect::<Vec<_>>()
+                    "collective_id": c.id,
+                    "endpoint_id": c.endpoint.id().to_string(),
+                    "endpoint_addr": c.endpoint_addr(),
+                    "listen_addresses": c.endpoint.bound_sockets(),
+                    "pending_redemptions": g.confirmations.keys().cloned().collect::<Vec<_>>(),
+                    "connected_peers": connected_peers,
                 })
             })
             .collect();

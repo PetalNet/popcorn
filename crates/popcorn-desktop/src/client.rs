@@ -289,28 +289,69 @@ fn snapshot(
     let targets = gpu_targets(&status);
     let collectives: Vec<_> = rows(&status, "collectives")
         .iter()
-        .map(|g| Collective {
-            id: field(g, "collective_id"),
-            pending_redemptions: rows(&status, "p2p")
+        .map(|g| {
+            let p2p: Vec<_> = rows(&status, "p2p")
                 .iter()
                 .filter(|peer| peer["collective_id"] == g["collective_id"])
+                .collect();
+            let pending_redemptions = p2p
+                .iter()
                 .flat_map(|peer| rows(peer, "pending_redemptions"))
                 .filter_map(Value::as_str)
                 .map(str::to_owned)
-                .collect(),
-            name: friendly(&field(g, "name"), "Collective"),
-            summary: {
-                let people = g["member_count"].as_u64().unwrap_or(1).max(1);
-                let computers = g["peer_count"]
-                    .as_u64()
-                    .unwrap_or_default()
-                    .saturating_add(1);
-                format!(
-                    "{people} {} · {computers} computer{}",
-                    if people == 1 { "person" } else { "people" },
-                    if computers == 1 { "" } else { "s" }
-                )
-            },
+                .collect();
+            let mut peers = Vec::new();
+            for entry in &p2p {
+                for peer in rows(entry, "connected_peers") {
+                    let alias = friendly(peer["node_alias"].as_str().unwrap_or(""), "Computer");
+                    let peer_targets = rows(peer, "targets");
+                    if peer_targets.is_empty() {
+                        peers.push(PeerInfo {
+                            node_alias: alias,
+                            target_label: "Connected".into(),
+                            state: "Ready".into(),
+                            model_count: 0,
+                        });
+                    } else {
+                        for t in peer_targets {
+                            let state = match t["state"].as_str() {
+                                Some("offered") => "Ready",
+                                Some("busy") => "Busy",
+                                Some("quiet") => "Quiet",
+                                Some("paused") => "Standby",
+                                _ => "Online",
+                            };
+                            peers.push(PeerInfo {
+                                node_alias: alias.clone(),
+                                target_label: friendly(
+                                    t["target_label"].as_str().unwrap_or(""),
+                                    "GPU",
+                                ),
+                                state: state.into(),
+                                model_count: t["model_count"].as_u64().unwrap_or_default() as usize,
+                            });
+                        }
+                    }
+                }
+            }
+            Collective {
+                id: field(g, "collective_id"),
+                pending_redemptions,
+                peers,
+                name: friendly(&field(g, "name"), "Collective"),
+                summary: {
+                    let people = g["member_count"].as_u64().unwrap_or(1).max(1);
+                    let computers = g["peer_count"]
+                        .as_u64()
+                        .unwrap_or_default()
+                        .saturating_add(1);
+                    format!(
+                        "{people} {} · {computers} computer{}",
+                        if people == 1 { "person" } else { "people" },
+                        if computers == 1 { "" } else { "s" }
+                    )
+                },
+            }
         })
         .collect();
     let mut endpoints = bindings(&endpoints, &availability);
@@ -743,6 +784,10 @@ impl Node {
             || matches!(path.as_str(), "models/install" | "models/import-local")
         {
             3600
+        } else if matches!(path.as_str(), "collectives/join" | "collectives") {
+            60
+        } else if path == "requests" {
+            30
         } else {
             15
         };
@@ -802,6 +847,16 @@ impl Node {
             }
             "collectives/join" => return Ok(Event::Joined),
             "control/onboarding" => return Ok(Event::Completed(true)),
+            "requests" => {
+                let doc = response.json::<Value>().await.unwrap_or_default();
+                return Ok(Event::Message(
+                    if doc["status"].as_str() == Some("fulfilled") {
+                        "Already hosted in this Collective.".into()
+                    } else {
+                        success.into()
+                    },
+                ));
+            }
             _ => {}
         }
         if path.ends_with("/invite") {

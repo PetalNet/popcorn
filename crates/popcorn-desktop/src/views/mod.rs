@@ -331,7 +331,10 @@ impl Desktop {
                         }
                         2 => v.apply_hours(cx),
                         3 => v.create(cx),
-                        4 => v.load_catalog(1, v.request.read(cx).value().to_string()),
+                        4 => {
+                            v.selection = None;
+                            v.load_catalog(1, v.request.read(cx).value().to_string());
+                        }
                         _ => v.load_catalog(
                             i - 4,
                             v.catalog_inputs[i - 5].read(cx).value().to_string(),
@@ -524,11 +527,19 @@ impl Desktop {
                 {
                     self.motion.trigger_pop();
                 }
+                let collective_added =
+                    self.s.live && data.collectives.len() > self.s.data.collectives.len();
                 self.s
                     .tests
                     .retain(|id, _| data.bindings.iter().any(|b| &b.binding_id == id));
                 self.s.live = true;
                 self.s.data = *data;
+                if collective_added && self.s.onboarding_active && self.s.onboarding_step == 2 {
+                    self.paste = Some(String::new());
+                    self.fill_group = Some(String::new());
+                    self.clipboard_ticket = None;
+                    self.group_done();
+                }
                 if self.s.message == "Connecting…" || self.s.message == "Computer offline" {
                     self.s.message.clear()
                 }
