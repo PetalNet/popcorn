@@ -116,7 +116,7 @@ fn check_policy(
     let number = |names: &[&str]| -> Result<Option<u32>> {
         let mut max = None;
         for k in names {
-            if let Some(n) = v.get(k) {
+            if let Some(n) = v.get(k).filter(|n| !n.is_null()) {
                 let n = n
                     .as_u64()
                     .and_then(|n| u32::try_from(n).ok())
@@ -176,25 +176,61 @@ fn check_policy(
     };
     p.evaluate(&ctx).map_err(|_| reject)
 }
-fn canary(c: &CapabilityCanaryResult, kind: WorkloadKind, v: &Value, stream: bool) -> bool {
+fn has_tools(v: &Value) -> bool {
+    ["tools", "functions"].iter().any(|k| {
+        v.get(*k).is_some_and(|val| match val {
+            Value::Null => false,
+            Value::Array(a) => !a.is_empty(),
+            _ => true,
+        })
+    })
+}
+
+fn canary(
+    c: &CapabilityCanaryResult,
+    kind: WorkloadKind,
+    v: &Value,
+    stream: bool,
+) -> std::result::Result<(), &'static str> {
     match kind {
         ChatCompletions => {
-            c.chat
-                && (!stream || c.stream)
-                && (c.tools || v.get("tools").is_none() && v.get("functions").is_none())
-                && (c.json_schema || v["response_format"]["type"] != "json_schema")
-                && (c.vision
-                    || !v["messages"].as_array().is_some_and(|a| {
-                        a.iter().any(|m| {
-                            m["content"]
-                                .as_array()
-                                .is_some_and(|parts| parts.iter().any(|p| p["type"] == "image_url"))
-                        })
-                    }))
+            if !c.chat {
+                return Err("missing chat capability");
+            }
+            if stream && !c.stream {
+                return Err("missing stream capability");
+            }
+            if !c.tools && has_tools(v) {
+                return Err("missing tools capability");
+            }
+            if !c.json_schema && v["response_format"]["type"] == "json_schema" {
+                return Err("missing json_schema capability");
+            }
+            if !c.vision
+                && v["messages"].as_array().is_some_and(|a| {
+                    a.iter().any(|m| {
+                        m["content"]
+                            .as_array()
+                            .is_some_and(|parts| parts.iter().any(|p| p["type"] == "image_url"))
+                    })
+                })
+            {
+                return Err("missing vision capability");
+            }
+            Ok(())
         }
-        Embeddings => c.embeddings,
-        ImageGeneration => c.image_generation,
-        AudioTranscription => c.audio_transcription,
+        Embeddings => c
+            .embeddings
+            .then_some(())
+            .ok_or("missing embeddings capability"),
+        ImageGeneration => c
+            .image_generation
+            .then_some(())
+            .ok_or("missing image_generation capability"),
+        AudioTranscription => c
+            .audio_transcription
+            .then_some(())
+            .ok_or("missing audio_transcription capability"),
     }
 }
 #[derive(Default, Serialize, Deserialize)]
@@ -271,8 +307,15 @@ impl PopcornNode {
             let failure = result.err().map(|e| {
                 let code = e.code().unwrap_or(Code::UnsupportedCapability);
                 let message = match &e {
+                    NodeError::Wire(w) => Some(w.message.clone()),
                     NodeError::Runtime(rt::RuntimeError::Invalid(reason)) => {
                         Some((*reason).to_owned())
+                    }
+                    NodeError::Runtime(rt::RuntimeError::Http(err)) => {
+                        Some(err.status().map_or_else(
+                            || "backend connection failed".into(),
+                            |s| format!("backend HTTP {}", s.as_u16()),
+                        ))
                     }
                     NodeError::Invalid(reason) => Some((*reason).to_owned()),
                     _ => None,
@@ -404,7 +447,7 @@ impl PopcornNode {
                         }
                         return Err(Deny(e.reason));
                     }
-                    Event::Frame(Frame::Error(e)) => return Err(Deny(e.code)),
+                    Event::Frame(Frame::Error(e)) => return Err(NodeError::Wire(e)),
                     Event::Frame(Frame::Chunk(data)) => {
                         ensure(progress.started.is_some())?;
                         let value: Value = serde_json::from_slice(&data)?;
@@ -504,8 +547,11 @@ impl PopcornNode {
             }
             s.db.mark_used(&b.model_sha256, now())?;
         }
-        if !bypass && !canary(&caps, b.workload_kind, &body, req.stream) {
-            return Err(Deny(Code::UnsupportedCapability));
+        if !bypass && let Err(reason) = canary(&caps, b.workload_kind, &body, req.stream) {
+            return Err(NodeError::Wire(WireError::new(
+                Code::UnsupportedCapability,
+                reason,
+            )));
         }
         if caller.is_some() {
             out.send(Event::Started)

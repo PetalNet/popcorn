@@ -40,6 +40,8 @@ fn now() -> i64 {
 pub enum NodeError {
     #[error("{0}")]
     Code(Code),
+    #[error("{}", .0.message)]
+    Wire(WireError),
     #[error("{0}")]
     Invalid(&'static str),
     #[error("unknown resource")]
@@ -65,6 +67,7 @@ impl NodeError {
     pub fn code(&self) -> Option<Code> {
         match self {
             Self::Code(c) => Some(*c),
+            Self::Wire(w) => Some(w.code),
             Self::Runtime(e) => e.code(),
             Self::Store(db::StoreError::Gone) => Some(Code::BindingSuperseded),
             Self::Network(_) => Some(Code::PeerDisconnected),

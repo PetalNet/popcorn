@@ -15,6 +15,10 @@ use tokio::net::TcpListener;
 
 impl IntoResponse for NodeError {
     fn into_response(self) -> Response {
+        let detail = match &self {
+            NodeError::Wire(w) => Some(w.message.clone()),
+            _ => None,
+        };
         let code = self.code();
         let status = match code {
             Some(Code::PolicyRejected) => 400,
@@ -30,9 +34,10 @@ impl IntoResponse for NodeError {
             },
             |c| c.as_str(),
         );
+        let message = detail.as_deref().unwrap_or(reason);
         (
             StatusCode::from_u16(status).unwrap(),
-            Json(json!({"error":{"code":reason,"message":reason}})),
+            Json(json!({"error":{"code":reason,"message":message}})),
         )
             .into_response()
     }
@@ -221,7 +226,7 @@ async fn inference(
         .await
         .ok_or(NodeError::Code(Code::PeerDisconnected))?;
     match first {
-        Frame::Error(e) => return Err(NodeError::Code(e.code)),
+        Frame::Error(e) => return Err(NodeError::Wire(e)),
         Frame::Interrupted(e) => return Ok(interrupted(e)),
         _ => {}
     }
@@ -233,7 +238,7 @@ async fn inference(
             Some(Frame::Completed { .. }) => {
                 Ok(([(header::CONTENT_TYPE, "application/json")], data).into_response())
             }
-            Some(Frame::Error(e)) => Err(NodeError::Code(e.code)),
+            Some(Frame::Error(e)) => Err(NodeError::Wire(e)),
             Some(Frame::Interrupted(e)) => Ok(interrupted(e)),
             _ => Err(NodeError::Code(Code::PeerDisconnected)),
         };

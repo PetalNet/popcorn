@@ -59,7 +59,12 @@ impl WorkerSupervisor {
         }
         if kind == ChatCompletions
             && (!caps.stream
-                || (!caps.tools && body.get("tools").is_some())
+                || (!caps.tools
+                    && body.get("tools").is_some_and(|v| match v {
+                        Value::Null => false,
+                        Value::Array(a) => !a.is_empty(),
+                        _ => true,
+                    }))
                 || (!caps.json_schema && body["response_format"]["type"] == "json_schema")
                 || (!caps.vision
                     && body["messages"].as_array().is_some_and(|a| {
@@ -301,7 +306,7 @@ fn map_disconnect<T>(res: Result<T>, partial: Option<String>) -> Result<T> {
 fn check_context(body: &Value, limit: u32) -> Result<()> {
     let mut completion = 0;
     for key in ["max_tokens", "max_completion_tokens", "n_predict"] {
-        if let Some(value) = body.get(key) {
+        if let Some(value) = body.get(key).filter(|v| !v.is_null()) {
             completion =
                 completion.max(value.as_u64().ok_or(Invalid("invalid completion budget"))?);
         }
