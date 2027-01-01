@@ -264,8 +264,8 @@ impl InstalledModel {
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub enum ModelSort {
     #[default]
-    Downloads,
     Official,
+    Downloads,
     Likes,
     Newest,
     FitsBest,
@@ -273,8 +273,8 @@ pub enum ModelSort {
 }
 impl ModelSort {
     pub const ALL: [Self; 6] = [
-        Self::Downloads,
         Self::Official,
+        Self::Downloads,
         Self::Likes,
         Self::Newest,
         Self::FitsBest,

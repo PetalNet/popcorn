@@ -134,12 +134,22 @@ impl Desktop {
                     self.s.model_sort == sort,
                     p,
                     cx,
-                    move |v, _| {
+                    move |v, cx| {
                         v.s.model_sort = sort;
-                        if remote && sort.is_remote() && !v.s.hf_query.is_empty() && !v.s.searching
-                        {
-                            let q = v.s.hf_query.clone();
-                            v.load_catalog(1, q);
+                        if remote && sort.is_remote() && !v.s.searching {
+                            let typed = if v.s.sheet == Sheet::RequestModel {
+                                v.request.read(cx).value().trim().to_owned()
+                            } else {
+                                v.catalog_inputs[0].read(cx).value().trim().to_owned()
+                            };
+                            let q = if !typed.is_empty() {
+                                typed
+                            } else {
+                                v.s.hf_query.clone()
+                            };
+                            if !q.is_empty() {
+                                v.load_catalog(1, q);
+                            }
                         }
                     },
                 )
@@ -643,6 +653,17 @@ pub(super) fn sort_models(entries: &mut Vec<&Model>, sort: ModelSort, target: &s
     }
 }
 
+pub(super) fn matches_query(m: &Model, query: &str) -> bool {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return true;
+    }
+    let hay = format!("{} {} {}", m.name, m.id, m.repo).to_lowercase();
+    q.split(|c: char| c.is_whitespace() || matches!(c, '-' | '_' | '/' | '.'))
+        .filter(|tok| !tok.is_empty())
+        .all(|tok| hay.contains(tok))
+}
+
 pub(super) fn fit_badge(m: &Model, target: &str, p: Palette) -> Div {
     match fit(m, target) {
         "Great Fit" => tag("Runs great", p.green, p.good),
@@ -654,10 +675,49 @@ pub(super) fn fit_badge(m: &Model, target: &str, p: Palette) -> Div {
 
 #[cfg(test)]
 mod tests {
-    use super::model_size;
+    use super::{matches_query, model_size, sort_models};
+    use crate::state::{Model, ModelSort};
     #[test]
     fn model_size_keeps_small_models_readable() {
         assert_eq!(model_size(0.398), "398 MB");
         assert_eq!(model_size(4.9), "4.9 GB");
+    }
+    #[test]
+    fn multi_word_query_matches_hyphenated_hf_models() {
+        let m = Model {
+            id: "google/gemma-4-12B-it-qat-q4_0-gguf/gemma-4-12b-it-qat-q4_0.gguf".into(),
+            name: "gemma-4-12b-it-qat-q4_0".into(),
+            repo: "google/gemma-4-12B-it-qat-q4_0-gguf".into(),
+            trust: "Official".into(),
+            size_gb: 7.4,
+            ..Default::default()
+        };
+        assert!(matches_query(&m, "gemma 4"));
+        assert!(matches_query(&m, "google gemma 4 12b"));
+        assert!(!matches_query(&m, "qwen 3"));
+    }
+    #[test]
+    fn official_sort_ranks_official_then_trusted_then_community() {
+        let a = Model {
+            name: "community".into(),
+            trust: "".into(),
+            ..Default::default()
+        };
+        let b = Model {
+            name: "trusted".into(),
+            trust: "Trusted".into(),
+            ..Default::default()
+        };
+        let c = Model {
+            name: "official".into(),
+            trust: "Official".into(),
+            ..Default::default()
+        };
+        let mut list = vec![&a, &b, &c];
+        sort_models(&mut list, ModelSort::Official, "");
+        assert_eq!(
+            list.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(),
+            vec!["official", "trusted", "community"]
+        );
     }
 }

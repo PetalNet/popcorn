@@ -1,5 +1,5 @@
 use super::*;
-use models::{model_size, sort_models, trust_badge};
+use models::{matches_query, model_size, sort_models, trust_badge};
 use popcorn_pqc::qr::QrCommitment;
 
 fn grid(code: QrCommitment) -> Option<impl IntoElement> {
@@ -371,18 +371,19 @@ impl Desktop {
                     ),
             );
         } else {
-            let q = self.request.read(cx).value().trim().to_lowercase();
-            let mut candidates: Vec<_> = self
-                .s
-                .extra
+            let raw_q = self.request.read(cx).value().trim().to_owned();
+            let exact_hf = !raw_q.is_empty() && raw_q.eq_ignore_ascii_case(self.s.hf_query.trim());
+            let mut seen = std::collections::HashSet::new();
+            let mut candidates: Vec<_> = self.s.extra[0]
                 .iter()
-                .flatten()
-                .chain(&self.s.data.models)
-                .filter(|m| {
-                    m.name.to_lowercase().contains(&q)
-                        || m.id.to_lowercase().contains(&q)
-                        || m.repo.to_lowercase().contains(&q)
-                })
+                .filter(|m| exact_hf || matches_query(m, &raw_q))
+                .chain(
+                    self.s.extra[1]
+                        .iter()
+                        .chain(&self.s.data.models)
+                        .filter(|m| matches_query(m, &raw_q)),
+                )
+                .filter(|m| seen.insert((m.id.as_str(), m.sha256.as_str())))
                 .collect();
             sort_models(&mut candidates, self.s.model_sort, self.s.target_id());
             let mut list = col().gap(px(4.));
@@ -459,10 +460,7 @@ impl Desktop {
                             if q.is_empty() {
                                 return None;
                             }
-                            let mut matches = all.into_iter().filter(|m| {
-                                m.name.to_lowercase().contains(&q)
-                                    || m.id.to_lowercase().contains(&q)
-                            });
+                            let mut matches = all.into_iter().filter(|m| matches_query(m, &name));
                             let first = matches.next()?;
                             matches.next().is_none().then_some(first)
                         })
