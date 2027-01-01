@@ -711,7 +711,7 @@ async fn context_limits() {
     }
     let w = admitting(config(Embeddings));
     assert!(
-        w.execute_embeddings(json!({"input":"a".repeat(4097)}))
+        w.execute_embeddings(json!({"input":"a".repeat(4096 * 4 + 1)}))
             .await
             .is_err()
     );

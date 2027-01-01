@@ -276,7 +276,9 @@ impl ModelStorageManager {
         let root = root.as_ref().canonicalize()?;
         let lock = File::options()
             .create(true)
-            .append(true)
+            .read(true)
+            .write(true)
+            .truncate(false)
             .open(root.join(".quota-lock"))?;
         lock.try_lock()
             .map_err(|_| Invalid("storage already in use"))?;

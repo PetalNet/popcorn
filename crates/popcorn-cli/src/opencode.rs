@@ -41,10 +41,16 @@ fn providers(base: &str, list: &Value) -> Result<Value> {
             |c: char| !c.is_ascii_alphanumeric() && !"-_.".contains(c),
             "-",
         );
+        let max_ctx = binding
+            .pointer("/canaries/max_context_tokens")
+            .and_then(Value::as_u64)
+            .filter(|&n| n > 0)
+            .unwrap_or(8192);
+        let max_out = (max_ctx / 4).clamp(1024, 4096);
         *counts.entry(key.clone()).or_insert(0) += 1;
-        entries.push((key, id, model, alias));
+        entries.push((key, id, model, alias, max_ctx, max_out));
     }
-    for (key, id, model, alias) in entries {
+    for (key, id, model, alias, max_ctx, max_out) in entries {
         let key = if counts[&key] > 1 {
             format!("{key}-{id}")
         } else {
@@ -53,7 +59,7 @@ fn providers(base: &str, list: &Value) -> Result<Value> {
         ensure!(output.get(&key).is_none(), "ambiguous provider ID {key}");
         output[key] = json!({"name":alias,"npm":"@ai-sdk/openai-compatible",
             "options":{"baseURL":format!("{base}/e/{id}/v1"),"apiKey":"{env:POPCORN_LOCAL_TOKEN}"},
-            "models":{(model):{"name":model}}});
+            "models":{(model):{"name":model,"limit":{"context":max_ctx,"output":max_out}}}});
     }
     Ok(output)
 }

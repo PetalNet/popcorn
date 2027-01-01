@@ -99,8 +99,8 @@ impl WorkerConfig {
             .ok_or(Invalid("missing backend device"))?;
         let valid = match target.backend {
             ComputeBackend::Cpu => device == "none",
-            ComputeBackend::Metal => device.starts_with("Metal"),
-            ComputeBackend::Cuda => device.starts_with("CUDA"),
+            ComputeBackend::Metal => device.starts_with("MTL") || device.starts_with("Metal"),
+            ComputeBackend::Cuda => device.starts_with("CUDA") || device.starts_with("Vulkan"),
             ComputeBackend::Vulkan => device.starts_with("Vulkan"),
             ComputeBackend::Rocm => device.starts_with("ROCm") || device.starts_with("HIP"),
         };

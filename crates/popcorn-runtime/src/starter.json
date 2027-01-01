@@ -8,7 +8,7 @@
     "sha256": "6eb923e7d26e9cea28811e1a8e852009b21242fb157b26149d3b188f3a8c8653",
     "size_bytes": 397808192,
     "workload_kind": "chat_completions",
-    "recommended_context": 8192,
+    "recommended_context": 32768,
     "min_context": 512,
     "n_layers": 24,
     "n_kv_heads": 2,

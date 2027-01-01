@@ -308,11 +308,11 @@ fn check_context(body: &Value, limit: u32) -> Result<()> {
     }
     fn estimate(v: &Value) -> u64 {
         match v {
-            Value::String(s) => s.len() as u64,
+            Value::String(s) => (s.len() as u64).div_ceil(4),
             Value::Array(a) => a.iter().map(estimate).sum(),
             Value::Number(_) => 1,
             Value::Null => 0,
-            _ => v.to_string().len() as u64,
+            _ => (v.to_string().len() as u64).div_ceil(4),
         }
     }
     let prompt: u64 = ["messages", "input", "prompt", "tools", "functions"]

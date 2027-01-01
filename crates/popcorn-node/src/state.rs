@@ -241,10 +241,27 @@ impl PopcornNode {
             if config.enable_cpu && info.backend == ComputeBackend::Cpu {
                 info.enabled = true
             }
+            let llama_devices = detect_llama_devices(&config);
             let prefix = match info.backend {
                 ComputeBackend::Cpu => "none",
-                ComputeBackend::Cuda => "CUDA",
-                ComputeBackend::Metal => "Metal",
+                ComputeBackend::Cuda => {
+                    if llama_devices.iter().any(|d| d.starts_with("CUDA"))
+                        || !llama_devices.iter().any(|d| d.starts_with("Vulkan"))
+                    {
+                        "CUDA"
+                    } else {
+                        "Vulkan"
+                    }
+                }
+                ComputeBackend::Metal => {
+                    if llama_devices.iter().any(|d| d.starts_with("MTL"))
+                        || llama_devices.is_empty()
+                    {
+                        "MTL"
+                    } else {
+                        "Metal"
+                    }
+                }
                 ComputeBackend::Vulkan => "Vulkan",
                 ComputeBackend::Rocm => "ROCm",
             };
@@ -518,4 +535,49 @@ impl PopcornNode {
             }
         }
     }
+}
+
+fn detect_llama_devices(config: &NodeConfig) -> Vec<String> {
+    let bin = config
+        .workers
+        .get(&WorkloadKind::ChatCompletions)
+        .and_then(|w| w.binary.clone())
+        .or_else(|| std::env::var_os("POPCORN_LLAMA_SERVER").map(PathBuf::from))
+        .unwrap_or_else(|| {
+            let exe = format!("llama-server{}", std::env::consts::EXE_SUFFIX);
+            let brew = PathBuf::from("/opt/homebrew/bin").join(&exe);
+            if brew.is_file() {
+                brew
+            } else {
+                PathBuf::from(exe)
+            }
+        });
+    let Ok(out) = std::process::Command::new(bin)
+        .arg("--list-devices")
+        .output()
+    else {
+        return Vec::new();
+    };
+    let text = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    text.lines()
+        .filter_map(|line| {
+            let trimmed = line.trim();
+            let (name, _) = trimmed.split_once(':')?;
+            if name.starts_with("MTL")
+                || name.starts_with("Metal")
+                || name.starts_with("CUDA")
+                || name.starts_with("Vulkan")
+                || name.starts_with("ROCm")
+                || name.starts_with("HIP")
+            {
+                Some(name.trim().to_string())
+            } else {
+                None
+            }
+        })
+        .collect()
 }
