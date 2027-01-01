@@ -2,66 +2,130 @@ use super::*;
 impl Desktop {
     pub(super) fn home(&self, p: Palette, cx: &Cx) -> Div {
         let d = self.s.node();
-        let mut top = hero(p).child(
-            row()
-                .child(title("Live Running Inference"))
-                .child(space())
-                .child(if d.paused {
-                    tag("Paused", p.amber, p.warn)
-                } else if d.running.is_some() {
-                    tag("Running now", p.green, p.good)
-                } else {
-                    tag("Idle", p.muted, p.key)
-                }),
-        );
+        let mut top = hero(p)
+            .bg(self.motion.tint(Area::Sharing, p.tonal, p))
+            .child(
+                row()
+                    .child(hardware_tile(&d.targets_summary, p))
+                    .child(label(d.targets_summary.clone(), p)),
+            );
         if let Some(r) = &d.running {
             top = top
                 .child(
                     row()
-                        .child(title(r.model.clone()).text_size(px(22.)))
+                        .child(tag("Serving now", p.green, p.good))
+                        .child(title(self.s.model_name(&r.model)).text_size(px(22.)))
                         .child(space())
                         .child(
-                            tag(format!("/e/{}/v1", r.binding_id), p.on_key, p.selected)
-                                .font_family(MONO),
+                            tag(
+                                format!("/e/{}/v1", friendly(&r.binding_id, "…")),
+                                p.on_key,
+                                p.selected,
+                            )
+                            .font_family(MONO),
                         ),
                 )
                 .child(label(
-                    format!("{}   ·   {}   ·   {}", r.requester, r.collective, r.harness),
+                    format!(
+                        "{}   ·   {}   ·   {}",
+                        friendly(&r.requester, "Collective member"),
+                        friendly(&r.collective, "Collective"),
+                        friendly(&r.harness, "AI tool")
+                    ),
                     p,
                 ))
                 .child(
                     row().children(
-                        ["Decode speed", "Tokens out", "Elapsed", "Wait slot"]
+                        ["Speed", "Tokens sent", "Elapsed", "Waiting"]
                             .iter()
                             .zip(&r.metrics)
                             .map(|(l, n)| metric(l, n.clone(), p)),
                     ),
                 );
-        } else {
-            top = top.child(label(format!("{} has no active inference.", d.name), p));
         }
-        let pause = if d.paused {
-            button("resume", "Resume Auto", cx, |v, _| {
-                v.send(Command::Control(TrayCommand::Resume))
-            })
-            .bg(p.fill)
-            .text_color(rgb(0xffffff))
-        } else {
-            button("pause", "Pause 2h", cx, |v, _| {
-                v.send(Command::Control(TrayCommand::Pause))
-            })
-            .bg(p.key)
-        };
-        top = top.child(
-            row().child(pause).child(
-                button("stop", "Stop Now", cx, |v, _| {
-                    v.send(Command::Control(TrayCommand::Stop))
-                })
-                .bg(p.stop)
-                .text_color(rgb(0xffffff))
-                .when(d.running.is_none(), |b| b.opacity(0.45)),
+        let pause = button("pause", "Pause 2h", cx, |v, _| {
+            v.send(Command::Control(TrayCommand::Pause))
+        })
+        .bg(p.key);
+        top = match d.sharing() {
+            Sharing::Serving => top.child(
+                row().child(pause).child(
+                    button("stop", "Stop Now", cx, |v, _| {
+                        v.send(Command::Control(TrayCommand::Stop))
+                    })
+                    .bg(p.stop)
+                    .text_color(rgb(0xffffff)),
+                ),
             ),
-        );
+            Sharing::Ready if self.s.data.installed.is_empty() => top
+                .child(title("No models installed"))
+                .child(
+                    row().child(primary("hero-browse", "Browse Models", p, cx, |v, _| {
+                        v.s.navigate(Page::Models)
+                    })),
+                ),
+            Sharing::Ready => top
+                .child(title("Ready to share").text_color(p.green))
+                .child("Your work comes first.")
+                .child(row().child(pause)),
+            Sharing::Standby => top
+                .child(title(format!("Standing by · {}", d.profile)).text_color(p.on_key))
+                .child(match d.standby_reason.as_str() {
+                    "gaming" => "Paused for full-screen apps.",
+                    "battery" => "On battery. Plug in to share.",
+                    _ => "Waiting for an idle moment.",
+                })
+                .child(
+                    row()
+                        .when(
+                            d.profile != "Dedicated"
+                                && !matches!(d.standby_reason.as_str(), "gaming" | "battery"),
+                            |r| {
+                                r.child(primary(
+                                    "dedicate",
+                                    "Switch to Dedicated",
+                                    p,
+                                    cx,
+                                    |v, _| v.send(Command::SetProfile("Dedicated".into())),
+                                ))
+                            },
+                        )
+                        .child(pause),
+                ),
+            Sharing::Quiet => top
+                .child(
+                    title(format!("Quiet Hours active ({})", d.quiet_schedule)).text_color(p.amber),
+                )
+                .child("Sharing resumes after Quiet Hours.")
+                .child(row().child(
+                    button("edit-quiet", "Edit Quiet Hours", cx, |v, _| v.settings()).bg(p.key),
+                )),
+            Sharing::Paused => top
+                .child(title("Sharing is paused").text_color(p.amber))
+                .child(
+                    d.manual_pause_until_unix
+                        .and_then(|stamp| chrono::DateTime::from_timestamp(stamp, 0))
+                        .map_or("Resume when you’re ready.".into(), |t| {
+                            format!(
+                                "Your pause ends {}.",
+                                t.with_timezone(&chrono::Local).format("%a at %H:%M")
+                            )
+                        }),
+                )
+                .child(
+                    row().child(primary("resume", "Resume Sharing", p, cx, |v, _| {
+                        v.send(Command::Control(TrayCommand::Resume))
+                    })),
+                ),
+            Sharing::ManualOff => top
+                .child(title("Manual sharing is off"))
+                .child("Start sharing when ready.")
+                .child(
+                    row().child(primary("start", "Start Sharing", p, cx, |v, _| {
+                        v.send(Command::Control(TrayCommand::Resume))
+                    })),
+                ),
+        };
         if let Some(r) = &d.running {
             let total: f32 = r.vram.iter().sum();
             if total > 0. {
@@ -87,7 +151,7 @@ impl Desktop {
                             (if r.combined {
                                 ["Used", "", "Free", "Reserve"]
                             } else {
-                                ["Weights", "KV", "Free", "Reserve"]
+                                ["Weights", "Cache", "Free", "Reserve"]
                             })
                             .iter()
                             .enumerate()
@@ -101,10 +165,10 @@ impl Desktop {
                         ),
                     );
             } else {
-                top = top.child(label("VRAM breakdown unavailable", p));
+                top = top.child(label("Memory details unavailable", p));
             }
         }
-        let mut groups = panel(p).gap_0();
+        let mut groups = self.motion.card(Area::Collective, p).gap_0();
         for (i, g) in self.s.data.collectives.iter().enumerate() {
             groups = groups.child(
                 row()
@@ -117,42 +181,178 @@ impl Desktop {
                             .child(label(g.summary.clone(), p)),
                     )
                     .child(space())
-                    .child(
-                        button(("invite", i), "Invite Ticket", cx, move |v, _| v.invite(i))
-                            .bg(p.key),
-                    ),
+                    .child(button(("invite", i), "Invite", cx, move |v, _| v.invite(i)).bg(p.key)),
             );
+            for fp in &g.pending_redemptions {
+                let approve = Command::Confirm(g.id.clone(), fp.clone(), true);
+                let deny = Command::Confirm(g.id.clone(), fp.clone(), false);
+                groups = groups.child(
+                    row()
+                        .flex_wrap()
+                        .py(px(10.))
+                        .border_t_1()
+                        .border_color(p.line)
+                        .child(
+                            col()
+                                .gap(px(3.))
+                                .min_w_0()
+                                .flex_1()
+                                .child("Wants to join")
+                                .child(mono(confirmation_code(fp)).text_color(p.muted)),
+                        )
+                        .child(
+                            button(format!("deny-{i}-{fp}"), "Deny", cx, move |v, _| {
+                                v.send(deny.clone())
+                            })
+                            .bg(p.danger)
+                            .text_color(p.red),
+                        )
+                        .child(primary(
+                            format!("approve-{i}-{fp}"),
+                            "Approve",
+                            p,
+                            cx,
+                            move |v, _| v.send(approve.clone()),
+                        )),
+                );
+            }
         }
         if self.s.data.collectives.is_empty() {
-            groups = groups.child(label("No Collectives yet", p));
+            groups = groups.child(label("Create or join a private group.", p));
         }
-        let controls = panel(p).children(
-            [
-                ("Sharing Profile", d.profile.as_str()),
-                ("Quiet Hours", d.quiet.as_str()),
-                ("Own workloads preempt guests", "Always"),
-                (
-                    "Policy Filter",
-                    match d.filtered {
-                        Some(true) => "Enabled",
-                        Some(false) => "Off",
-                        None => "Unavailable",
-                    },
-                ),
-            ]
-            .into_iter()
-            .map(|(key, value)| {
+
+        let controls = self
+            .motion
+            .card(Area::Sharing, p)
+            .child(
                 row()
-                    .child(key)
+                    .child("Computer Name")
+                    .when(!self.s.renaming, |r| {
+                        r.child(space()).child(d.name.clone()).child(
+                            button("rename", "Rename", cx, |v, _| {
+                                v.fill_alias = Some(v.s.node().name.clone());
+                                v.focus_name = true;
+                                v.s.renaming = true;
+                            })
+                            .bg(p.subcard),
+                        )
+                    })
+                    .when(self.s.renaming, |r| {
+                        r.child(div().flex_1().child(Input::new(&self.alias)))
+                            .child(primary("save-name", "Save", p, cx, |v, cx| {
+                                if v.save_name(cx) {
+                                    v.s.renaming = false;
+                                }
+                            }))
+                            .child(
+                                button("cancel-name", "Cancel", cx, |v, _| v.s.renaming = false)
+                                    .bg(p.subcard),
+                            )
+                    }),
+            )
+            .child(separator(p))
+            .child("Sharing Mode")
+            .child(self.profiles(p, cx))
+            .child(separator(p))
+            .child(self.quiet(p, cx))
+            .child(separator(p))
+            .child(
+                row()
+                    .child("Priority")
                     .child(space())
-                    .child(tag(value.to_owned(), p.muted, p.key))
-            }),
-        );
+                    .child(label("Your work comes first", p)),
+            )
+            .child(separator(p))
+            .child(row().child("Content Filter").child(space()).child(tag(
+                match d.filtered {
+                    Some(true) => "Enabled",
+                    Some(false) => "Off",
+                    None => "Unavailable",
+                },
+                p.muted,
+                p.key,
+            )));
+        let empty = self.s.data.collectives.is_empty();
         col()
+            .when(
+                !self.prefs.banner_dismissed && (empty || self.s.data.installed.is_empty()),
+                |c| {
+                    c.child(
+                        panel(p)
+                            .py(px(12.))
+                            .child(
+                                row()
+                                    .child(title("Getting started").text_size(px(16.)))
+                                    .child(space())
+                                    .child(
+                                        button("dismiss-strip", "Dismiss", cx, |v, _| {
+                                            v.prefs.banner_dismissed = true;
+                                            v.save_prefs("")
+                                        })
+                                        .text_color(p.muted),
+                                    ),
+                            )
+                            .child(
+                                row()
+                                    .gap(px(6.))
+                                    .flex_wrap()
+                                    .when(empty, |r| {
+                                        r.child(
+                                            button(
+                                                "create-banner",
+                                                "Create Collective",
+                                                cx,
+                                                |v, _| v.s.sheet = Sheet::CreateCollective,
+                                            )
+                                            .bg(p.subcard),
+                                        )
+                                    })
+                                    .when(self.s.data.installed.is_empty(), |r| {
+                                        r.child(
+                                            button("browse", "Browse Models", cx, |v, _| {
+                                                v.s.navigate(Page::Models)
+                                            })
+                                            .bg(p.subcard),
+                                        )
+                                    }),
+                            ),
+                    )
+                },
+            )
             .child(top)
-            .child(title("My Collectives"))
+            .child(
+                row()
+                    .flex_wrap()
+                    .child(title("My Collectives"))
+                    .child(space())
+                    .child(primary("new-group", "+ New Collective", p, cx, |v, _| {
+                        v.s.sheet = Sheet::CreateCollective
+                    }))
+                    .child(
+                        button("join-group", "Join with Invite", cx, |v, _| {
+                            v.s.sheet = Sheet::JoinCollective
+                        })
+                        .bg(p.key),
+                    ),
+            )
             .child(groups)
             .child(title("Quick Controls"))
             .child(controls)
+    }
+}
+
+fn confirmation_code(fp: &str) -> String {
+    let code = fp
+        .rsplit_once(':')
+        .map_or(fp, |(_, raw)| raw)
+        .chars()
+        .filter(char::is_ascii_hexdigit)
+        .take(8)
+        .collect::<String>()
+        .to_ascii_uppercase();
+    if code.len() == 8 {
+        format!("{} · {}", &code[..4], &code[4..])
+    } else {
+        fp.chars().take(8).collect()
     }
 }

@@ -46,8 +46,8 @@ popcorn control quiet-hours --schedule '{"windows":[{"day_of_week":0,"start_minu
 
 Online commands use `http://127.0.0.1:7410` by default. Set `--node-url` to
 change the port. The CLI reads `POPCORN_LOCAL_TOKEN` first and falls back
-to `local_token` in the data directory. OpenCode needs the environment
-variable in its own process. To register MCP during setup, pass
+to `local_token` in the data directory. OpenCode exports reference that file
+so the desktop app can read the token directly. To register MCP during setup, pass
 `--link-harnesses` or opt in at the interactive prompt.
 
 ```sh
@@ -59,7 +59,8 @@ popcorn mcp
 ```
 
 Each OpenCode provider maps to one binding. If aliases collide, each
-provider ID includes its binding ID. Merging refuses conflicting entries
+provider ID includes its binding ID. Merging refreshes providers pointing to Popcorn
+endpoints on the configured or default port, refuses other key collisions,
 and backs up the original JSON before replacement. SDK consumers should
 set `max_retries=0`. Treat `status=interrupted` as incomplete and make a
 new explicit decision before submitting another request.

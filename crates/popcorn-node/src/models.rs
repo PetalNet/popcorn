@@ -528,7 +528,7 @@ impl PopcornNode {
         }
         Ok(())
     }
-    fn request_group(&self, id: &RequestId) -> Result<Arc<CollectiveHandle>> {
+    pub(crate) fn request_group(&self, id: &RequestId) -> Result<Arc<CollectiveHandle>> {
         let mut matches = self
             .groups()
             .into_iter()

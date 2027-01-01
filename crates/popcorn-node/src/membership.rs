@@ -267,12 +267,7 @@ impl PopcornNode {
         let m = Membership {
             name,
             lease: lease(&roster, &[], 1, &root)?,
-            delegation: self.worker_grant(
-                &keys,
-                &roster,
-                &root,
-                self.config().node_alias.clone(),
-            )?,
+            delegation: self.worker_grant(&keys, &roster, &root, self.node_alias())?,
             vote: None,
             keys,
             genesis,

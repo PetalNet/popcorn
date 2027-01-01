@@ -21,6 +21,8 @@ pub struct PopcornPalette {
     pub high: Rgba,
     pub quiet: Rgba,
     pub edge: Rgba,
+    pub panel: Rgba,
+    pub subcard: Rgba,
     pub paper: Rgba,
     pub canvas: Rgba,
     pub surface: Rgba,
@@ -58,6 +60,8 @@ impl PopcornPalette {
             high: rgb(0x1B8747),
             quiet: rgb(0xF3E4BE),
             edge: rgb(0xD9B972),
+            panel: rgb(0xF2F2F7),
+            subcard: rgb(0xFFFFFF),
             paper: rgb(0xF2F2F7),
             canvas: rgb(0xFFFFFF),
             surface: rgb(0xFFFFFF),
@@ -95,6 +99,8 @@ impl PopcornPalette {
             high: rgb(0x30D158),
             quiet: rgb(0x3A3220),
             edge: rgb(0x6E5824),
+            panel: rgb(0x161618),
+            subcard: rgb(0x232326),
             paper: rgb(0x0A0A0B),
             canvas: rgb(0x0F0F11),
             surface: rgb(0x161618),
@@ -108,7 +114,7 @@ impl PopcornPalette {
             tile_ink: rgb(0x1C1C1E),
             code: rgb(0x161618),
             contributed: rgb(0x0A84FF),
-            consumed: rgb(0x2B5088),
+            consumed: rgb(0x7AB8FF),
         }
     }
 }
@@ -203,7 +209,7 @@ fn design_tokens() {
             0x30D15829, 0xFFD60AFF, 0xFFD60A29, 0xFF453AFF, 0xFF453A29, 0xC7162BFF, 0x222228FF,
             0x16442AFF, 0x207A44FF, 0x30D158FF, 0x3A3220FF, 0x6E5824FF, 0x0A0A0BFF, 0x0F0F11FF,
             0x161618FF, 0x242427FF, 0x232326FF, 0x28282DFF, 0x323236FF, 0xF2F2F7FF, 0x9A9AA2FF,
-            0xE9E7E2FF, 0x1C1C1EFF, 0x161618FF, 0x0A84FFFF, 0x2B5088FF
+            0xE9E7E2FF, 0x1C1C1EFF, 0x161618FF, 0x0A84FFFF, 0x7AB8FFFF
         ]
         .map(rgba)
     );

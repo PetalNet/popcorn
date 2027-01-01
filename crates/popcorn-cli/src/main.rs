@@ -227,10 +227,6 @@ async fn control(node: &Node, cmd: Control) -> Result<Value> {
 }
 async fn online(node: Node, cmd: Command, machine: bool) -> Result<Option<Value>> {
     let value = match cmd {
-        Command::Opencode(cmd) => {
-            opencode::run(&node, cmd).await?;
-            return Ok(None);
-        }
         Command::Status => node.get("status", &json!({})).await?,
         Command::Usage => node.get("usage", &json!({})).await?,
         Command::Availability {
@@ -350,17 +346,23 @@ async fn online(node: Node, cmd: Command, machine: bool) -> Result<Option<Value>
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
-    let dir = cli.data_dir.unwrap_or_else(|| {
-        dirs::data_local_dir()
-            .unwrap_or_else(|| PathBuf::from("."))
-            .join("popcorn")
-    });
+    let data_dir = cli
+        .data_dir
+        .or_else(|| dirs::data_local_dir().map(|dir| dir.join("popcorn")));
+    let dir = data_dir
+        .as_deref()
+        .unwrap_or_else(|| std::path::Path::new("./popcorn"));
     let value = match cli.command {
-        Command::Mcp => return mcp::serve(&cli.node_url, &dir).await,
+        Command::Opencode(cmd) => {
+            let token_path = data_dir.as_ref().map(|dir| dir.join("local_token"));
+            return opencode::run(&Node::new(&cli.node_url, dir)?, cmd, token_path.as_deref())
+                .await;
+        }
+        Command::Mcp => return mcp::serve(&cli.node_url, dir).await,
         Command::Manifest(cmd) => return manifest::run(cmd),
         Command::Hardware => Some(json!(popcorn_runtime::HardwareProfiler::profile())),
-        Command::Init(args) => return init::run(args, &dir, &cli.node_url).await,
-        cmd => online(Node::new(&cli.node_url, &dir)?, cmd, cli.json).await?,
+        Command::Init(args) => return init::run(args, dir, &cli.node_url).await,
+        cmd => online(Node::new(&cli.node_url, dir)?, cmd, cli.json).await?,
     };
     if let Some(v) = value {
         if cli.json {

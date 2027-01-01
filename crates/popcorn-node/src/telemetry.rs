@@ -4,6 +4,27 @@ use crate::{
     state::{Data, Mapping},
 };
 use db::AvailabilityForecast;
+fn format_quiet_schedule(schedule: &QuietHoursSchedule) -> String {
+    let Some(first) = schedule.windows.first() else {
+        return "Off".into();
+    };
+    let (start, end) = (first.start_minute, first.end_minute);
+    if schedule
+        .windows
+        .iter()
+        .any(|w| (w.start_minute, w.end_minute) != (start, end))
+    {
+        return "Custom schedule".into();
+    }
+    format!(
+        "{:02}:{:02}–{:02}:{:02}",
+        start / 60,
+        start % 60,
+        end / 60,
+        end % 60
+    )
+}
+
 fn forecast(s: &Data, b: &EndpointBinding) -> Result<AvailabilityForecast<Local>> {
     let c = s.groups.get(&b.collective_id).ok_or(Missing)?;
     let history = c
@@ -330,19 +351,27 @@ impl PopcornNode {
         let mut v = json!(b);
         v["url"] = json!(b.loopback_url(s.port));
         v["remote_binding_id"] = json!(remote);
-        v["policy_filtered"] = json!(if remote.is_some() {
-            s.groups[&b.collective_id]
-                .lock()
-                .offers
-                .get(&(b.node_id, b.target_id.clone()))
-                .is_some_and(|o| o.policy_filtered)
+        v["target_label"] = json!(b.target_id);
+        if remote.is_some() {
+            let group = s.groups[&b.collective_id].lock();
+            let offer = group.offers.get(&(b.node_id, b.target_id.clone()));
+            if let Some(o) = offer {
+                v["target_label"] = json!(o.target_label);
+            }
+            v["policy_filtered"] = json!(offer.is_some_and(|o| o.policy_filtered));
         } else {
-            self.policy_filtered(&s.db.policy(&b.target_id)?.unwrap_or_default())
-        });
+            if let Some(t) = s.targets.get(&b.target_id) {
+                v["target_label"] = json!(t.info.label);
+                v["target_backend"] = json!(t.info.backend);
+            }
+            v["policy_filtered"] =
+                json!(self.policy_filtered(&s.db.policy(&b.target_id)?.unwrap_or_default()));
+        }
         v["forecasts"] = json!([prediction(&f, 3600), prediction(&f, 86400)]);
         Ok(v)
     }
     pub fn status(&self) -> Result<Value> {
+        let node_alias = self.node_alias();
         let s = self.lock();
         let q = s.db.storage_quota()?;
         let groups: Vec<_> = s.groups.values().map(|c| c.summary()).collect();
@@ -377,12 +406,43 @@ impl PopcornNode {
             })
             .collect();
         let quiet = s.schedule.is_quiet_at_tz(Local::now());
+        let eligible_any = s.targets.values().any(|t| t.eligible);
+        let pause = s.schedule.manual_pause.as_ref();
+        let standby_reason = if eligible_any {
+            "ready"
+        } else if pause.is_some() {
+            "manual_pause"
+        } else if quiet {
+            "quiet_hours"
+        } else if s
+            .targets
+            .values()
+            .filter(|t| t.info.enabled)
+            .all(|t| t.info.sharing_profile == SharingProfile::Manual)
+        {
+            "manual_off"
+        } else if s.monitor.game_mode_active || s.monitor.fullscreen_app_active {
+            "gaming"
+        } else if !s.monitor.on_ac_power {
+            "battery"
+        } else {
+            "active_use"
+        };
         Ok(json!({
-            "node_alias": self.config().node_alias,
+            "node_alias": node_alias,
+            "manual_paused": pause.is_some(),
+            "manual_pause_reason": pause.map(|p| &p.reason),
+            "manual_pause_until_unix": pause.and_then(|p| p.until_unix),
+            "quiet_now": quiet,
+            "quiet_schedule_label": format_quiet_schedule(&s.schedule),
+            "eligible_any": eligible_any,
+            "standby_reason": standby_reason,
+            "onboarding_completed": s.registry.onboarding_completed,
+            "installed_count": s.registry.models.len(),
             "targets": s.targets.values().map(|t|&t.info).collect::<Vec<_>>(),
             "running": runs.first(), "active_runs": runs,
             "collectives": groups, "p2p": peers,
-            "paused": s.targets.values().all(|t|!t.eligible),
+            "paused": !eligible_any,
             "quiet_hours": s.schedule, "quiet": if quiet{"Quiet Hours"}else{"Open"},
             "quiet_in_s": s.schedule.seconds_until_quiet_tz(Local::now()),
             "storage_quota_bytes": q.limit_bytes, "filtered": self.filtered(), "port": s.port
@@ -449,6 +509,9 @@ impl PopcornNode {
         }))
     }
     pub fn models(&self) -> Result<Value> {
+        self.models_with_catalog(&rt::ModelCatalogManager::bundled())
+    }
+    pub(crate) fn models_with_catalog(&self, models: &[ModelDescriptor]) -> Result<Value> {
         let s = self.lock();
         let q = s.db.storage_quota()?;
         let mut requests = vec![];
@@ -485,28 +548,91 @@ impl PopcornNode {
         for id in s.targets.keys() {
             policies.insert(id, s.db.policy(id)?.unwrap_or_default());
         }
-        let catalog: Vec<_> = rt::ModelCatalogManager::bundled()
+        let catalog: Vec<_> = models
             .iter()
-            .map(|m| {
-                let mut v = json!(m);
-                let mut fit = "Won't Fit";
-                for t in s.targets.values() {
-                    let a = evaluate_fit(m, &t.pool, &t.info, 1);
-                    if t.info.enabled {
-                        match a.tier {
-                            FitTier::GreatFit => fit = "Great Fit",
-                            FitTier::TightFit { .. } if fit != "Great Fit" => fit = "Tight Fit",
-                            _ => {}
-                        }
-                    }
-                    v["assessments"][t.info.id.as_str()] = json!(a)
-                }
-                v["fit"] = json!(fit);
-                v
-            })
+            .map(|m| model_with_fit(m, s.targets.values().map(|t| (&t.pool, &t.info))))
             .collect();
         Ok(
             json!({"used_bytes":q.installed_bytes,"reserved_bytes":q.reserved_bytes,"quota_bytes":q.limit_bytes,"installed":s.registry.models,"policies":policies,"models":catalog,"requests":requests,"claims":claims}),
         )
+    }
+}
+
+fn model_with_fit<'a>(
+    m: &ModelDescriptor,
+    targets: impl Iterator<Item = (&'a PhysicalMemoryPool, &'a ComputeTarget)>,
+) -> Value {
+    let mut v = json!(m);
+    let mut fit = "Won't Fit";
+    for (pool, info) in targets {
+        let a = evaluate_fit(m, pool, info, 1);
+        if info.enabled {
+            match a.tier {
+                FitTier::GreatFit => fit = "Great Fit",
+                FitTier::TightFit { .. } if fit != "Great Fit" => fit = "Tight Fit",
+                _ => {}
+            }
+        }
+        v["assessments"][info.id.as_str()] = json!(a)
+    }
+    v["fit"] = json!(fit);
+    v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hugging_face_fit_includes_disabled_targets() {
+        let mut model = rt::ModelCatalogManager::bundled().remove(0);
+        model.catalog_origin = ModelCatalogOrigin::HuggingFace;
+        model.id = "org/model/file.gguf".into();
+        let pool = PhysicalMemoryPool {
+            pool_id: MemoryPoolId::new("ram"),
+            total_bytes: 64 << 30,
+            available_bytes: 60 << 30,
+            is_unified: false,
+            recommended_max_working_set_bytes: None,
+        };
+        let cpu = ComputeTarget {
+            id: "cpu".into(),
+            label: "CPU".into(),
+            backend: ComputeBackend::Cpu,
+            memory_pool_id: pool.pool_id.clone(),
+            vram_bytes: pool.total_bytes,
+            sharing_profile: SharingProfile::Auto,
+            enabled: true,
+            reserve_bytes: 1 << 30,
+        };
+        let disabled = ComputeTarget {
+            id: "other".into(),
+            enabled: false,
+            ..cpu.clone()
+        };
+        let v = model_with_fit(&model, [(&pool, &cpu), (&pool, &disabled)].into_iter());
+        assert_eq!(v["fit"], "Great Fit");
+        for target in [cpu, disabled] {
+            assert_eq!(
+                v["assessments"][target.id.as_str()],
+                json!(evaluate_fit(&model, &pool, &target, 1))
+            );
+        }
+    }
+
+    #[test]
+    fn quiet_schedule_labels() {
+        let mut schedule = QuietHoursSchedule::default();
+        assert_eq!(format_quiet_schedule(&schedule), "Off");
+        schedule.windows = (0..7)
+            .map(|day_of_week| QuietWindow {
+                day_of_week,
+                start_minute: 23 * 60,
+                end_minute: 7 * 60,
+            })
+            .collect();
+        assert_eq!(format_quiet_schedule(&schedule), "23:00–07:00");
+        schedule.windows[0].end_minute += 15;
+        assert_eq!(format_quiet_schedule(&schedule), "Custom schedule");
     }
 }

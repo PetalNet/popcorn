@@ -1,34 +1,13 @@
 use super::*;
 impl Desktop {
-    pub(super) fn models(&self, p: Palette, cx: &Cx) -> Div {
+    pub(super) fn quota(&self, p: Palette) -> Div {
         let d = self.s.node();
         let cap = self.s.at_cap();
-        let track = div()
-            .relative()
-            .h(px(10.))
-            .rounded_full()
-            .overflow_hidden()
-            .bg(p.key)
-            .child(
-                div()
-                    .absolute()
-                    .rounded_full()
-                    .h_full()
-                    .w(relative(d.quota_gb as f32 / 120.))
-                    .bg(p.selected),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .rounded_full()
-                    .h_full()
-                    .w(relative((d.pinned_gb / 120.).clamp(0., 1.)))
-                    .bg(if cap { p.red } else { p.blue }),
-            );
         let top = hero(p)
+            .bg(self.motion.tint(Area::Storage, p.tonal, p))
             .child(
                 row()
-                    .child(title("Model Storage Quota"))
+                    .child(title("Storage Limit"))
                     .child(space())
                     .child(mono(format!("{} GB", d.quota_gb)).text_size(px(21.))),
             )
@@ -37,204 +16,491 @@ impl Desktop {
                     .horizontal()
                     .bg(p.blue)
                     .text_color(p.blue)
-                    .accessibility_label("Model Storage Quota"),
+                    .accessibility_label("Storage Limit"),
             )
-            .child(track)
             .child(
                 row()
                     .child(mono(format!(
-                        "{:.1} GB {}",
-                        d.pinned_gb,
-                        if self.s.live {
-                            "installed and reserved"
-                        } else {
-                            "pinned"
-                        }
+                        "{} installed and reserved",
+                        model_size(d.pinned_gb)
                     )))
-                    .when(cap, |b| b.child(tag("At quota", p.red, p.danger)))
+                    .when(cap, |b| b.child(tag("Limit reached", p.red, p.danger)))
                     .child(space())
                     .child(mono("120 GB")),
             );
-        let mut inbox = panel(p);
-        for (i, r) in self.s.data.requests.iter().enumerate() {
-            let id = r.id.clone();
-            let full = r.full();
-            let mut entry = row().child(r.model.clone()).child(space());
-            if r.accepted {
-                entry = entry.child(tag(
-                    if self.s.live {
-                        "Accepted"
-                    } else {
-                        "Sample claim"
-                    },
-                    p.green,
-                    p.good,
-                ));
+        top.child(label("Lower limits keep existing files.", p))
+    }
+    pub(super) fn target_picker(&self, p: Palette, cx: &Cx) -> Div {
+        let targets = &self.s.data.targets;
+        if targets.is_empty() {
+            return label("Enable a GPU to download models.", p);
+        }
+        row()
+            .flex_wrap()
+            .child("GPU")
+            .children(targets.iter().enumerate().map(|(i, t)| {
+                let active = i == self.s.target;
+                let color = if active { p.on_key } else { p.ink };
+                click(
+                    ("target", i),
+                    row()
+                        .rounded_full()
+                        .px(px(12.))
+                        .py(px(7.))
+                        .gap(px(6.))
+                        .text_size(px(13.))
+                        .bg(if active { p.selected } else { p.subcard })
+                        .text_color(color)
+                        .child(hardware_glyph(
+                            &format!("{} {} {}", t.vendor, t.backend, t.label),
+                            px(16.),
+                            color,
+                        ))
+                        .child(format!("{} · {:.0} GB", t.label, t.vram_gb)),
+                    cx,
+                    move |v, _| v.s.target = i,
+                )
+            }))
+    }
+    pub(super) fn load_catalog(&mut self, index: usize, value: String) {
+        let value = value.trim().to_owned();
+        if value.is_empty() {
+            self.s.message = if index == 1 {
+                "Enter a model name."
             } else {
-                if full {
-                    entry = entry.child(tag(
-                        format!("Already claimed ({}/{})", r.claims, r.desired),
-                        p.amber,
-                        p.warn,
-                    ));
-                }
-                entry = entry.child(
-                    button(
-                        ("claim", i),
-                        if full {
-                            "Install anyway"
-                        } else {
-                            "Accept & Download"
-                        },
-                        cx,
-                        move |v, _| v.send(Command::Accept(id.clone(), full)),
-                    )
-                    .bg(p.fill)
-                    .text_color(rgb(0xffffff)),
-                );
+                "Enter a path or manifest URL."
             }
-            inbox = inbox.child(entry);
+            .into();
+            return;
         }
-        if self.s.data.requests.is_empty() {
-            inbox = inbox.child(label("No open Model Requests", p));
-        }
-        let mut tabs = row().rounded_full().p(px(3.)).bg(p.key);
-        for (i, name) in CATALOGS.into_iter().enumerate() {
-            tabs = tabs.child(
-                button(("catalog", i), name, cx, move |v, _| v.s.catalog = i)
-                    .h(px(32.))
-                    .flex_1()
-                    .when(self.s.catalog == i, |b| b.bg(p.surface)),
-            );
-        }
-        let mut catalog = panel(p).child(tabs);
-        let target = self.s.data.targets.get(self.s.target);
-        if !self.s.data.targets.is_empty() {
-            let mut targets = row().flex_wrap();
-            for (i, (_, name)) in self.s.data.targets.iter().enumerate() {
-                targets = targets.child(
-                    button(("target", i), name.clone(), cx, move |v, _| v.s.target = i).bg(
-                        if self.s.target == i {
-                            p.selected
-                        } else {
-                            p.key
-                        },
-                    ),
-                );
+        if index == 2
+            && !value.starts_with("https://")
+            && !value.starts_with("http://")
+            && value.to_ascii_lowercase().ends_with(".gguf")
+        {
+            if self.s.target_id().is_empty() {
+                self.s.message = "Enable a GPU first.".into();
+                return;
             }
-            catalog = catalog.child(targets);
+            self.send(Command::ImportLocal(self.s.target_id().into(), value));
+        } else {
+            if index == 1 && self.s.sheet == Sheet::RequestModel && !self.s.searching {
+                self.selection = None;
+                self.fill_catalog[0] = Some(value.clone());
+            }
+            self.send(Command::Catalog(index, value));
         }
-        if self.s.live && self.s.catalog != 0 {
-            let index = self.s.catalog;
-            catalog = catalog.child(
-                row()
-                    .child(
-                        div()
-                            .flex_1()
-                            .child(Input::new(&self.catalog_inputs[index - 1])),
-                    )
-                    .child(
-                        button(
-                            "fetch",
-                            if index == 1 {
-                                "Search"
-                            } else {
-                                "Load manifest"
-                            },
-                            cx,
-                            move |v, cx| {
-                                let query = v.catalog_inputs[index - 1]
-                                    .read(cx)
-                                    .value()
-                                    .trim()
-                                    .to_owned();
-                                if !query.is_empty() {
-                                    v.send(Command::Catalog(index, query));
-                                }
-                            },
-                        )
-                        .bg(p.key),
-                    ),
-            );
-        }
-        let mut empty = true;
-        for (i, m) in self
+    }
+    fn browse(&self, cx: &mut Cx) {
+        let prompt = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Choose model or manifest".into()),
+        });
+        cx.spawn(async move |view, cx| {
+            if let Ok(Ok(Some(paths))) = prompt.await
+                && let Some(path) = paths.first()
+            {
+                let _ = view.update(cx, |v, cx| {
+                    v.fill_catalog[1] = Some(path.to_string_lossy().into_owned());
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+    pub(super) fn model_list(&self, index: usize, p: Palette, cx: &Cx) -> Div {
+        let target = self
             .s
             .data
-            .models
-            .iter()
-            .chain(self.s.extra.iter().flatten())
-            .enumerate()
-            .filter(|(_, m)| m.catalog == CATALOGS[self.s.catalog])
-        {
-            empty = false;
-            let (fit, current) = target
-                .and_then(|(id, _)| m.per_target.get(id))
-                .map(|(f, p)| (f.as_str(), p.as_str()))
-                .unwrap_or((&m.fit, &m.policy));
-            let badge = match fit {
-                "Great Fit" => tag("Great Fit", p.green, p.good),
-                "Tight Fit" => tag("Tight Fit", p.amber, p.warn),
-                "Won't Fit" => tag("Won't Fit", p.red, p.danger),
-                _ => tag("Fit unknown", p.muted, p.key),
+            .targets
+            .get(self.s.target)
+            .map(|t| t.id.clone())
+            .unwrap_or_default();
+        let mut entries: Vec<_> = if index == 0 {
+            self.s
+                .data
+                .models
+                .iter()
+                .filter(|m| m.catalog == "Starter")
+                .collect()
+        } else {
+            self.s.extra[index - 1].iter().collect()
+        };
+        entries.sort_by_key(|m| match fit(m, &target) {
+            "Great Fit" => 0,
+            "Tight Fit" => 1,
+            "Won't Fit" => 3,
+            _ => 2,
+        });
+        let mut list = col();
+        for (i, m) in entries.into_iter().enumerate() {
+            let large = fit(m, &target) == "Won't Fit";
+            let badge = if self.s.onboarding_active && i == 0 && fit(m, &target) == "Great Fit" {
+                tag("Recommended · Runs great", p.green, p.good)
+            } else {
+                fit_badge(m, &target, p)
+            };
+            let installed = self
+                .s
+                .data
+                .installed
+                .iter()
+                .any(|x| x.target_id == target && x.matches(m));
+            let context = if m.context_length == 0 {
+                String::new()
+            } else {
+                format!(" · {} token context", m.context_length)
             };
             let mut entry = row()
                 .flex_wrap()
-                .child(m.name.clone())
-                .child(badge)
-                .child(space());
-            if let (Some((id, _)), Some(descriptor)) = (target, &m.descriptor) {
-                let target = id.clone();
-                let model = descriptor.clone();
-                entry = entry.child(
-                    button(("install", i), "Install", cx, move |v, _| {
-                        v.send(Command::Install(target.clone(), Box::new(model.clone())))
-                    })
-                    .bg(p.key),
+                .when(i > 0, |r| r.border_t_1().border_color(p.line).pt(px(12.)))
+                .child(
+                    col()
+                        .flex_1()
+                        .min_w(px(210.))
+                        .gap(px(4.))
+                        .child(
+                            row()
+                                .flex_wrap()
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child(friendly(&m.name, "Catalog model")),
+                                )
+                                .child(badge),
+                        )
+                        .child(label(
+                            format!("{}{context} · {}", model_size(m.size_gb), m.workload),
+                            p,
+                        )),
                 );
+            if !self.s.onboarding_active {
+                let selected = m.clone();
+                let request = button(("request-row", i), "Request", cx, move |v, _| {
+                    v.open_request(Some(selected.clone()))
+                });
+                entry = entry.child(if large {
+                    request.bg(p.fill).text_color(rgb(0xffffff))
+                } else {
+                    request.bg(p.subcard).text_color(p.blue)
+                });
             }
-            for policy in ["Pinned", "Allowed", "Blocked"] {
-                let model = m.id.clone();
-                let selected = target.map(|(id, _)| id.clone());
-                entry = entry.child(
-                    button(format!("policy-{i}-{policy}"), policy, cx, move |v, _| {
-                        if v.s.live {
-                            if let Some(id) = &selected {
-                                v.send(Command::Policy(id.clone(), model.clone(), policy.into()));
-                            }
-                        } else {
-                            v.s.data.models[i].policy = policy.into();
-                        }
-                    })
-                    .h(px(32.))
-                    .when(policy == current, |b| b.bg(p.selected).text_color(p.on_key)),
-                );
-            }
-            catalog = catalog.child(entry);
+            entry = if installed {
+                entry.child(tag("Installed", p.green, p.good))
+            } else if self.s.downloading.contains(&(target.clone(), m.id.clone())) {
+                entry.child(tag("Downloading…", p.on_key, p.selected))
+            } else if large {
+                entry
+            } else if let Some(desc) = m.descriptor.clone().filter(|_| !target.is_empty()) {
+                let t = target.clone();
+                entry.child(primary(("download", i), "Download", p, cx, move |v, _| {
+                    v.send(Command::Install(t.clone(), Box::new(desc.clone())))
+                }))
+            } else {
+                entry.child(tag("Unavailable", p.muted, p.key))
+            };
+            list = list.child(entry)
         }
-        if empty {
-            catalog = catalog.child(label("No models from this catalog on the Node", p));
+        list
+    }
+    fn installed(&self, p: Palette, cx: &Cx) -> Div {
+        let mut list = self.motion.card(Area::Installed, p);
+        if self.s.data.installed.is_empty() {
+            return list.child(label("Choose a starter model below.", p));
+        }
+        for (i, m) in self.s.data.installed.iter().enumerate() {
+            let (target, id) = (m.target_id.clone(), m.model_id.clone());
+            let choices = row().gap(px(3.)).children(
+                ["Pinned", "Allowed", "Blocked"]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(j, name)| {
+                        let (target, id) = (target.clone(), id.clone());
+                        chip(
+                            ("policy", 3 * i + j),
+                            ["Keep", "Auto", "Off"][j],
+                            m.policy == name,
+                            p,
+                            cx,
+                            move |v, _| {
+                                v.send(Command::Policy(target.clone(), id.clone(), name.into()))
+                            },
+                        )
+                    }),
+            );
+            list = list.child(
+                row()
+                    .flex_wrap()
+                    .when(i > 0, |r| r.border_t_1().border_color(p.line).pt(px(12.)))
+                    .child(
+                        col()
+                            .flex_1()
+                            .min_w(px(140.))
+                            .gap(px(3.))
+                            .child(friendly(&m.name, "Local model"))
+                            .child(label(
+                                format!(
+                                    "{} · {} · {}{}",
+                                    model_size(m.size_gb),
+                                    m.quantization,
+                                    friendly(&m.target_label, "GPU"),
+                                    if m.pinned { " · Kept on disk" } else { "" }
+                                ),
+                                p,
+                            )),
+                    )
+                    .child(choices)
+                    .when_some(
+                        self.s.data.bindings.iter().find(|b| {
+                            b.local
+                                && b.target_id == target
+                                && (b.model_id == id
+                                    || (!m.sha256.is_empty() && b.model_sha256 == m.sha256))
+                                && b.is_chat()
+                        }),
+                        |r, b| r.child(self.chat_test(b, p, cx)),
+                    )
+                    .child(
+                        if self.s.removing.as_ref() == Some(&(target.clone(), id.clone())) {
+                            row()
+                                .flex_wrap()
+                                .child(format!("Delete {}?", model_size(m.size_gb)))
+                                .child(
+                                    button(("delete", i), "Delete", cx, move |v, _| {
+                                        v.s.removing = None;
+                                        v.send(Command::RemoveModel(target.clone(), id.clone()))
+                                    })
+                                    .bg(p.stop)
+                                    .text_color(rgb(0xffffff)),
+                                )
+                                .child(
+                                    button(("cancel-delete", i), "Cancel", cx, |v, _| {
+                                        v.s.removing = None
+                                    })
+                                    .bg(p.subcard),
+                                )
+                        } else {
+                            row().child(
+                                button(("remove", i), "Remove", cx, move |v, _| {
+                                    v.s.removing = Some((target.clone(), id.clone()))
+                                })
+                                .text_color(p.red)
+                                .bg(p.danger),
+                            )
+                        },
+                    ),
+            )
+        }
+        list
+    }
+    fn requests(&self, p: Palette, cx: &Cx) -> Div {
+        let mut list = self.motion.card(Area::Requests, p);
+        if self.s.data.requests.is_empty() {
+            return list.child(label("No open requests.", p));
+        }
+        for (i, r) in self.s.data.requests.iter().enumerate() {
+            let id = r.id.clone();
+            let full = r.full();
+            let mut entry = row().flex_wrap().child(
+                col()
+                    .gap_0()
+                    .flex_1()
+                    .child(friendly(&r.model, "Requested model"))
+                    .child(label(
+                        format!("{} of {} computers ready", r.claims, r.desired),
+                        p,
+                    )),
+            );
+            let candidate = r.candidates.first();
+            let key = candidate.map_or_else(
+                || (String::new(), r.id.clone()),
+                |c| (self.s.target_id().to_owned(), c.id.clone()),
+            );
+            if let Some(g) = self
+                .s
+                .data
+                .collectives
+                .iter()
+                .find(|g| g.id == r.collective_id)
+                .or_else(|| {
+                    (self.s.data.collectives.len() == 1).then(|| &self.s.data.collectives[0])
+                })
+            {
+                entry = entry.child(label(g.name.clone(), p));
+            }
+            if let Some(c) = candidate {
+                let raw = crate::catalog::model(
+                    &serde_json::json!(c),
+                    &serde_json::Value::Null,
+                    &self.s.data.targets,
+                );
+                let m = self
+                    .s
+                    .data
+                    .models
+                    .iter()
+                    .chain(self.s.extra.iter().flatten())
+                    .find(|m| m.id == c.id || (!c.sha256.is_empty() && m.sha256 == c.sha256))
+                    .unwrap_or(&raw);
+                entry = entry.child(mono(model_size(raw.size_gb))).child(fit_badge(
+                    m,
+                    self.s.target_id(),
+                    p,
+                ));
+            }
+            if !r.accepted {
+                let cancel = id.clone();
+                entry = entry.child(
+                    button(("cancel-request", i), "Cancel", cx, move |v, _| {
+                        v.send(Command::CancelRequest(cancel.clone()))
+                    })
+                    .bg(p.subcard),
+                );
+            }
+            entry = if self.s.downloading.contains(&key) {
+                entry.child(tag("Downloading…", p.on_key, p.selected))
+            } else if r.accepted {
+                entry.child(tag("Accepted", p.green, p.good))
+            } else {
+                let cmd = Command::Accept(id, full);
+                entry.child(
+                    button(
+                        ("accept", i),
+                        if full {
+                            "Install anyway"
+                        } else {
+                            "Accept & download"
+                        },
+                        cx,
+                        move |v, _| v.send(cmd.clone()),
+                    )
+                    .bg(p.key),
+                )
+            };
+            list = list.child(entry)
+        }
+        list
+    }
+    pub(super) fn models(&self, p: Palette, cx: &Cx) -> Div {
+        let index = self.s.catalog;
+        let mut add =
+            self.motion
+                .card(Area::Models, p)
+                .child(row().gap(px(6.)).flex_wrap().children(
+                    CATALOGS.into_iter().enumerate().map(|(i, name)| {
+                        chip(("catalog", i), name, index == i, p, cx, move |v, _| {
+                            v.s.catalog = i
+                        })
+                    }),
+                ));
+        if index > 0 {
+            add = add.child(
+                row()
+                    .flex_wrap()
+                    .child(
+                        div()
+                            .min_w(px(140.))
+                            .flex_1()
+                            .child(Input::new(&self.catalog_inputs[index - 1])),
+                    )
+                    .when(index == 2, |r| {
+                        r.child(
+                            button("browse-file", "Browse…", cx, |v, cx| v.browse(cx))
+                                .bg(p.subcard),
+                        )
+                    })
+                    .child(
+                        button(
+                            "load",
+                            if index == 1 { "Search" } else { "Import" },
+                            cx,
+                            move |v, cx| {
+                                v.load_catalog(
+                                    index,
+                                    v.catalog_inputs[index - 1].read(cx).value().to_string(),
+                                )
+                            },
+                        )
+                        .bg(p.selected)
+                        .text_color(p.on_key),
+                    ),
+            );
+            if index == 1 {
+                add = add.child(
+                    row().flex_wrap().children(
+                        ["Qwen", "Llama", "Gemma", "DeepSeek"]
+                            .into_iter()
+                            .enumerate()
+                            .map(|(i, q)| {
+                                chip(("quick-search", i), q, false, p, cx, move |v, _| {
+                                    if !v.s.searching {
+                                        v.fill_catalog[0] = Some(q.into());
+                                        v.load_catalog(1, q.into());
+                                    }
+                                })
+                            }),
+                    ),
+                );
+                if self.s.searching {
+                    add = add.child(label("Searching…", p));
+                } else if self.s.searched && self.s.extra[0].is_empty() {
+                    add = add.child(label("No models found", p));
+                }
+            } else if self.s.importing {
+                add = add.child(label("Importing…", p));
+            }
         }
         col()
-            .child(top)
+            .child(self.quota(p))
+            .child(title("Installed on This Computer"))
+            .child(self.installed(p, cx))
+            .child(self.target_picker(p, cx))
             .child(
-                row().child(title("Model Requests")).child(space()).child(
-                    button("request", "Request Model from Collective", cx, |v, _| {
-                        v.s.sheet = Sheet::RequestModel
-                    })
-                    .bg(p.fill)
-                    .text_color(rgb(0xffffff)),
-                ),
+                row()
+                    .flex_wrap()
+                    .child(title("Collective Model Requests"))
+                    .child(space())
+                    .child(
+                        button("open-request", "+ Request Model", cx, |v, _| {
+                            v.open_request(None)
+                        })
+                        .bg(p.key),
+                    ),
             )
-            .child(inbox)
-            .child(title("Model Catalogs"))
-            .child(label(
-                format!(
-                    "Compute Target policy · {}",
-                    target.map_or(&d.target, |(_, t)| t)
-                ),
-                p,
-            ))
-            .child(catalog)
+            .child(self.requests(p, cx))
+            .child(title("Add Models"))
+            .child(add.child(self.model_list(index, p, cx)))
+    }
+}
+fn fit<'a>(m: &'a Model, target: &str) -> &'a str {
+    m.per_target.get(target).map_or(&m.fit, |t| &t.0)
+}
+
+pub(super) fn model_size(gb: f32) -> String {
+    if gb < 1. {
+        format!("{:.0} MB", gb * 1000.)
+    } else {
+        format!("{gb:.1} GB")
+    }
+}
+pub(super) fn fit_badge(m: &Model, target: &str, p: Palette) -> Div {
+    match fit(m, target) {
+        "Great Fit" => tag("Runs great", p.green, p.good),
+        "Tight Fit" => tag("Tight fit", p.amber, p.warn),
+        "Won't Fit" => tag("Too large", p.red, p.danger),
+        _ => tag("Fit unknown", p.muted, p.key),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::model_size;
+    #[test]
+    fn model_size_keeps_small_models_readable() {
+        assert_eq!(model_size(0.398), "398 MB");
+        assert_eq!(model_size(4.9), "4.9 GB");
     }
 }

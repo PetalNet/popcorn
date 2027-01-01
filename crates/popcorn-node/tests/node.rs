@@ -142,7 +142,7 @@ impl TestNode {
             }],
             targets: vec![ComputeTarget {
                 id: "cpu".into(),
-                label: "CPU".into(),
+                label: format!("{alias} CPU"),
                 backend: ComputeBackend::Cpu,
                 memory_pool_id: pool,
                 vram_bytes: 32 << 30,
@@ -475,6 +475,12 @@ async fn pq_pool() {
         .find(|v| v.node_id == local.node_id)
         .unwrap();
     assert_ne!(local.binding_id, remote.binding_id);
+    let info = a.node.endpoint_info(&local.binding_id).unwrap();
+    assert_eq!(info["target_label"], "Provider CPU");
+    assert_eq!(info["target_backend"], "cpu");
+    let info = b.node.endpoint_info(&remote.binding_id).unwrap();
+    assert_eq!(info["target_label"], "Provider CPU");
+    assert!(info.get("target_backend").is_none());
     let text = b
         .run(&remote, prompt("remote secret", true))
         .await
@@ -781,4 +787,89 @@ async fn http_invites_collect_quorum() {
         assert_eq!(n.node.collective(id).unwrap().summary().member_count, 3);
     }
     tokio::join!(a.node.shutdown(), b.node.shutdown(), c.node.shutdown());
+}
+
+impl TestNode {
+    async fn control(&self, action: &str, body: Value) -> Value {
+        self.http
+            .post(format!("{}/api/v1/control/{action}", self.base))
+            .bearer_auth(self.node.local_token())
+            .json(&body)
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .await
+            .unwrap()
+    }
+}
+
+#[tokio::test]
+async fn onboarding_preferences_survive_restart() {
+    let n = TestNode::new("original", false, false).await;
+    let status = n.node.status().unwrap();
+    assert_eq!(status["node_alias"], "original");
+    assert_eq!(status["onboarding_completed"], false);
+    assert_eq!(
+        n.control("node-alias", json!({"node_alias":"  Studio  "}))
+            .await,
+        json!({"ok":true,"node_alias":"Studio"})
+    );
+    assert!(n.node.set_node_alias("  ".into()).is_err());
+    assert!(n.node.set_node_alias("é".repeat(49)).is_err());
+    assert_eq!(
+        n.control("onboarding", json!({"completed":true})).await,
+        json!({"ok":true,"onboarding_completed":true})
+    );
+    let status = n.node.status().unwrap();
+    assert_eq!(status["node_alias"], "Studio");
+    assert_eq!(status["onboarding_completed"], true);
+    let config = n.node.config().clone();
+    n.node.shutdown().await;
+    drop(n.node);
+    drop(n.http);
+    let restarted = PopcornNode::new(config).await.unwrap();
+    let status = restarted.status().unwrap();
+    assert_eq!(status["node_alias"], "Studio");
+    assert_eq!(status["onboarding_completed"], true);
+    restarted.set_onboarding_completed(false).unwrap();
+    assert_eq!(restarted.status().unwrap()["onboarding_completed"], false);
+    restarted.shutdown().await;
+}
+
+#[tokio::test]
+async fn all_profiles_and_manual_standby() {
+    let n = TestNode::new("controls", false, false).await;
+    for body in [
+        json!({"target_id":"all","profile":"manual"}),
+        json!({"target_id":null,"profile":"manual"}),
+        json!({"profile":"manual"}),
+    ] {
+        assert_eq!(n.control("profile", body).await, json!({"ok":true}));
+        let status = n.node.status().unwrap();
+        assert_eq!(status["targets"][0]["sharing_profile"], "manual");
+        assert_eq!(status["standby_reason"], "manual_off");
+        assert_eq!(status["manual_paused"], false);
+        assert_eq!(status["paused"], true);
+        n.node.resume_auto().unwrap();
+        assert_eq!(n.node.status().unwrap()["standby_reason"], "ready");
+    }
+    n.node.stop_now().unwrap();
+    let status = n.node.status().unwrap();
+    assert_eq!(status["standby_reason"], "manual_pause");
+    assert_eq!(status["manual_paused"], true);
+    assert_eq!(status["manual_pause_reason"], "stop_now");
+    assert!(status["manual_pause_until_unix"].is_null());
+    n.node.resume_auto().unwrap();
+    n.node.pause_for(60).unwrap();
+    let status = n.node.status().unwrap();
+    assert_eq!(status["manual_pause_reason"], "manual");
+    assert!(status["manual_pause_until_unix"].is_i64());
+    n.node
+        .update_quiet_hours(QuietHoursSchedule::default())
+        .unwrap();
+    assert_eq!(n.node.status().unwrap()["standby_reason"], "manual_off");
+    n.node.shutdown().await;
 }

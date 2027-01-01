@@ -1,3 +1,4 @@
+use crate::services::{self, UpdateState};
 use crate::state::*;
 use anyhow::{Context, Result, ensure};
 use reqwest::{Client, RequestBuilder};
@@ -9,25 +10,30 @@ pub type Sender = channel::UnboundedSender<Command>;
 pub enum Event {
     Live(Box<Snapshot>),
     Offline,
-    Update(String),
+    Token(String),
+    Tools(Vec<(String, bool)>),
+    Finished((String, String), Result<(), String>),
+    Failed(Command, String),
+    Created(String),
+    Joined,
+    Completed(bool),
+    UpdateState(UpdateState),
+    TestResult(String, Result<String, String>),
     Catalog(usize, Vec<Model>),
     Message(String),
-    Ticket(String, String),
+    Ticket(String, u64, String),
 }
 const API: &str = "http://127.0.0.1:7410/api/v1";
 
 fn token() -> Result<String> {
     let raw = std::env::var("POPCORN_LOCAL_TOKEN").or_else(|_| {
-        let dir = std::env::var_os("POPCORN_DATA_DIR")
-            .map(std::path::PathBuf::from)
-            .or_else(|| dirs::data_local_dir().map(|d| d.join("popcorn")))
-            .context("No data directory")?;
+        let dir = services::data_dir().context("No data directory")?;
         std::fs::read_to_string(dir.join("local_token")).context("No token")
     })?;
     ensure!(!raw.trim().is_empty(), "Empty credential");
     Ok(raw.trim().into())
 }
-fn segment(id: &str) -> Result<&str> {
+pub(crate) fn segment(id: &str) -> Result<&str> {
     ensure!(
         !id.is_empty()
             && id
@@ -49,13 +55,11 @@ fn field(v: &Value, key: &str) -> String {
 fn bindings(endpoints: &Value, availability: &Value) -> Vec<Binding> {
     let columns = rows(availability, "cols");
     let col = |name: &str| columns.iter().position(|k| k == name);
-    let mut filtered = std::collections::HashSet::new();
-    if let (Some(id), Some(policy)) = (col("binding_id"), col("policy_filtered")) {
+    let mut metrics = std::collections::HashMap::new();
+    if let Some(id) = col("binding_id").or_else(|| col("id")) {
         for r in rows(availability, "rows") {
-            if r[policy] == true
-                && let Some(id) = r[id].as_str()
-            {
-                filtered.insert(id);
+            if let Some(id) = r[id].as_str() {
+                metrics.insert(id, r);
             }
         }
     }
@@ -86,11 +90,128 @@ fn bindings(endpoints: &Value, availability: &Value) -> Vec<Binding> {
             .map(String::from)
             .collect();
         }
-        binding.policy_filtered |=
-            row["policy_filtered"] == true || filtered.contains(binding.binding_id.as_str());
+        binding.policy_filtered |= row["policy_filtered"] == true;
+        binding.local = [row, b]
+            .iter()
+            .any(|r| r["local"] == true || r["is_local"] == true);
+        if let Some(label) = row["target_label"].as_str() {
+            binding.target_label = label.into();
+        }
+        if let Some(r) = metrics.get(binding.binding_id.as_str()) {
+            let get = |key| col(key).and_then(|i| r.get(i));
+            binding.policy_filtered |=
+                get("policy_filtered").and_then(Value::as_bool) == Some(true);
+            binding.state = match get("state")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_ascii_lowercase()
+                .as_str()
+            {
+                "offered" | "ready" | "available" => "Ready",
+                "busy" | "serving" => "Busy",
+                "quiet" | "quiet_hours" => "Quiet",
+                _ => "Unavailable",
+            }
+            .into();
+            binding.tok_s = get("tok_s").and_then(Value::as_f64).filter(|n| *n > 0.);
+        }
         result.push(binding);
     }
     result
+}
+fn quiet_schedule(status: &Value, c: &Command) -> Result<popcorn_core::QuietHoursSchedule> {
+    let (start, end, days) = match c {
+        Command::Quiet(start, end) => (*start, *end, 7),
+        Command::Workdays => (540, 1020, 5),
+        Command::ClearQuiet => (0, 0, 0),
+        _ => anyhow::bail!("Expected a Quiet Hours change"),
+    };
+
+    let mut schedule = if let Some(q) = status.get("quiet_hours") {
+        serde_json::from_value::<popcorn_core::QuietHoursSchedule>(q.clone())?
+    } else {
+        popcorn_core::QuietHoursSchedule {
+            windows: vec![],
+            manual_pause: (status["manual_paused"] == true).then(|| popcorn_core::ManualPause {
+                until_unix: status["manual_pause_until_unix"].as_i64(),
+                reason: status["manual_pause_reason"]
+                    .as_str()
+                    .unwrap_or("Manual pause")
+                    .into(),
+            }),
+        }
+    };
+    schedule.windows = (0..days)
+        .map(|day_of_week| popcorn_core::QuietWindow {
+            day_of_week,
+            start_minute: start,
+            end_minute: end,
+        })
+        .collect();
+    schedule.validate()?;
+    Ok(schedule)
+}
+
+fn schedule_label(status: &Value) -> String {
+    let Ok(schedule) =
+        serde_json::from_value::<popcorn_core::QuietHoursSchedule>(status["quiet_hours"].clone())
+    else {
+        return status["quiet_schedule_label"]
+            .as_str()
+            .unwrap_or("Schedule unavailable")
+            .into();
+    };
+    let Some(first) = schedule.windows.first() else {
+        return "Off".into();
+    };
+    let (a, b) = (first.start_minute, first.end_minute);
+    if schedule.windows.len() == 5
+        && (0..5).all(|day| {
+            schedule
+                .windows
+                .iter()
+                .any(|w| w.day_of_week == day && w.start_minute == 540 && w.end_minute == 1020)
+        })
+    {
+        return "Weekdays 9 AM – 5 PM".into();
+    }
+    if schedule.windows.len() != 7
+        || schedule
+            .windows
+            .iter()
+            .any(|w| (w.start_minute, w.end_minute) != (a, b))
+    {
+        return "Custom schedule".into();
+    }
+    format!("{:02}:{:02}–{:02}:{:02}", a / 60, a % 60, b / 60, b % 60)
+}
+
+fn gpu_targets(status: &Value) -> Vec<GpuTarget> {
+    let mut targets: Vec<_> = rows(status, "targets")
+        .iter()
+        .filter(|t| t["enabled"] != false)
+        .map(|t| GpuTarget {
+            id: field(t, "id"),
+            label: friendly(&field(t, "label"), "GPU"),
+            backend: field(t, "backend"),
+            vendor: field(t, "vendor"),
+            vram_gb: t["vram_bytes"].as_u64().unwrap_or_default() as f32 / 1073741824.,
+            reserve_gb: t["reserve_bytes"].as_u64().unwrap_or_default() as f32 / 1073741824.,
+        })
+        .collect();
+    let mut counts = std::collections::HashMap::new();
+    for target in &targets {
+        *counts.entry(target.label.clone()).or_insert(0) += 1;
+    }
+    let mut seen = std::collections::HashMap::new();
+    for target in &mut targets {
+        if counts[&target.label] > 1 {
+            let n = seen.entry(target.label.clone()).or_insert(0);
+            *n += 1;
+            target.label.push_str(&format!(" #{n}"));
+        }
+    }
+    targets
 }
 fn snapshot(
     status: Value,
@@ -108,11 +229,44 @@ fn snapshot(
     if d.target.is_empty() {
         d.target = field(&status["targets"][0], "label");
     }
-    if d.quiet.is_empty() {
-        d.quiet = "Unknown".into();
+    d.name = friendly(&d.name, "This computer");
+    d.quiet_schedule = schedule_label(&status);
+    if status["manual_paused"].is_null() {
+        d.manual_paused = status["quiet_hours"]["manual_pause"].is_object();
     }
+    if status["eligible_any"].is_null() {
+        d.eligible_any = status["paused"] == false;
+        d.quiet_now = status["quiet"] == "Quiet Hours";
+    }
+    let mut labels = std::collections::BTreeMap::new();
+    for t in rows(&status, "targets")
+        .iter()
+        .filter(|t| t["enabled"] != false)
+    {
+        *labels
+            .entry(friendly(&field(t, "label"), "GPU"))
+            .or_insert(0) += 1;
+        d.vram_gb += t["vram_bytes"].as_u64().unwrap_or_default() as f32 / 1073741824.;
+        d.reserve_gb += t["reserve_bytes"].as_u64().unwrap_or_default() as f32 / 1073741824.;
+    }
+    let names = labels
+        .into_iter()
+        .map(|(name, n)| if n > 1 { format!("{n}× {name}") } else { name })
+        .collect::<Vec<_>>()
+        .join(", ");
+    d.targets_summary = if names.is_empty() {
+        "No enabled GPU".into()
+    } else {
+        format!("{names} · {:.0} GB", d.vram_gb)
+    };
     if d.profile.is_empty() {
-        d.profile = match status["targets"][0]["sharing_profile"].as_str() {
+        let mut profiles = rows(&status, "targets")
+            .iter()
+            .filter(|t| t["enabled"] != false)
+            .filter_map(|t| t["sharing_profile"].as_str());
+        let first = profiles.next();
+        d.profile = match first {
+            Some(profile) if profiles.any(|other| other != profile) => "Mixed",
             Some("manual") => "Manual",
             Some("dedicated") => "Dedicated",
             Some("auto") => "Auto",
@@ -120,7 +274,10 @@ fn snapshot(
         }
         .into();
     }
-    if let Some(bytes) = status["storage_quota_bytes"].as_u64() {
+    if let Some(bytes) = models["quota_bytes"]
+        .as_u64()
+        .or_else(|| status["storage_quota_bytes"].as_u64())
+    {
         d.quota_gb = (bytes / 1_000_000_000).min(120) as u32;
     }
     d.running = crate::telemetry::run(&status["running"]);
@@ -129,25 +286,68 @@ fn snapshot(
             as f32
             / 1e9;
     }
-    let targets: Vec<_> = rows(&status, "targets")
-        .iter()
-        .filter(|t| t["enabled"] != false)
-        .map(|t| (field(t, "id"), field(t, "label")))
-        .collect();
+    let targets = gpu_targets(&status);
     let collectives: Vec<_> = rows(&status, "collectives")
         .iter()
         .map(|g| Collective {
             id: field(g, "collective_id"),
-            name: field(g, "name"),
-            summary: format!("{} Members", g["member_count"]),
+            pending_redemptions: rows(&status, "p2p")
+                .iter()
+                .filter(|peer| peer["collective_id"] == g["collective_id"])
+                .flat_map(|peer| rows(peer, "pending_redemptions"))
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect(),
+            name: friendly(&field(g, "name"), "Collective"),
+            summary: {
+                let people = g["member_count"].as_u64().unwrap_or(1).max(1);
+                let computers = g["peer_count"]
+                    .as_u64()
+                    .unwrap_or_default()
+                    .saturating_add(1);
+                format!(
+                    "{people} {} · {computers} computer{}",
+                    if people == 1 { "person" } else { "people" },
+                    if computers == 1 { "" } else { "s" }
+                )
+            },
         })
         .collect();
     let mut endpoints = bindings(&endpoints, &availability);
     let names: std::collections::HashMap<_, _> =
         collectives.iter().map(|c| (&c.id, &c.name)).collect();
     for b in &mut endpoints {
+        let local = targets.iter().find(|t| t.id == b.target_id);
+        let node_id = rows(&status, "p2p")
+            .iter()
+            .find(|g| g["collective_id"] == b.collective_id)
+            .and_then(|g| g["node_id"].as_str())
+            .or_else(|| status["node_id"].as_str());
+        b.local |= match node_id {
+            Some(id) if !b.node_id.is_empty() => id == b.node_id,
+            _ => {
+                local.is_some()
+                    && (b.node_alias == status["node_alias"]
+                        || b.node_alias == d.name
+                        || b.node_alias == "This computer")
+            }
+        };
+        b.node_alias = if b.local {
+            d.name.clone()
+        } else {
+            friendly(&b.node_alias, "Shared computer")
+        };
+
+        if b.target_label.is_empty() || (b.local && local.is_some()) {
+            b.target_label = local
+                .filter(|_| b.local)
+                .map(|t| t.label.clone())
+                .unwrap_or_else(|| friendly(&b.target_id, "Remote GPU"));
+        }
         if let Some(name) = names.get(&b.collective_id) {
             b.collective_id = (*name).clone();
+        } else {
+            b.collective_id = "Shared Collective".into()
         }
     }
     let mut entries: Vec<Model> = rows(&models, "models")
@@ -160,13 +360,60 @@ fn snapshot(
             .map(|m| crate::catalog::model(&json!(m), &models["policies"], &targets))
             .collect();
     }
-    let requests = if requests.is_null() {
+    let installed = rows(&models, "installed")
+        .iter()
+        .map(|row| {
+            let target_id = field(row, "target");
+            let target_label = targets
+                .iter()
+                .find(|t| t.id == target_id)
+                .map(|t| t.label.clone())
+                .unwrap_or_else(|| "Local GPU".into());
+            let m = crate::catalog::model(&row["model"], &models["policies"], &targets);
+            if m.descriptor.is_some()
+                && !entries
+                    .iter()
+                    .any(|e| e.catalog == m.catalog && e.id == m.id)
+            {
+                entries.push(m.clone());
+            }
+            let policy: String = match m.per_target.get(&target_id).map(|t| t.1.as_str()) {
+                Some("Blocked") => "Blocked",
+                Some("Pinned") => "Pinned",
+                _ if row["pin"] == true
+                    && models["policies"][&target_id]["pinned_installed"].is_null() =>
+                {
+                    "Pinned"
+                }
+                _ => "Allowed",
+            }
+            .into();
+            InstalledModel {
+                sha256: m.sha256,
+                model_id: m.id,
+                name: m.name,
+                target_id,
+                target_label,
+                size_gb: m.size_gb,
+                quantization: m.quantization,
+                pinned: policy == "Pinned",
+                policy,
+            }
+        })
+        .collect::<Vec<_>>();
+    for m in &mut entries {
+        m.installed = installed.iter().any(|i| i.matches(m));
+    }
+    let requests = if !rows(&models, "requests").is_empty() || requests.is_null() {
         &models
     } else {
         &requests
     };
-    Ok(Snapshot {
+    let mut data = Snapshot {
         devices: vec![d],
+        installed,
+        has_local_token: true,
+        onboarding_completed: status["onboarding_completed"] == true,
         collectives,
         bindings: endpoints,
         targets,
@@ -179,8 +426,16 @@ fn snapshot(
         autostart: status["autostart"]
             .as_bool()
             .or_else(crate::services::autostart),
-        updater: status["updater"].as_str().map(String::from),
-    })
+    };
+    let display: Vec<_> = data
+        .bindings
+        .iter()
+        .map(|b| data.model_name(&b.model_id))
+        .collect();
+    for (b, name) in data.bindings.iter_mut().zip(display) {
+        b.display = name;
+    }
+    Ok(data)
 }
 
 struct Node {
@@ -212,25 +467,156 @@ impl Node {
             .await?)
     }
     async fn poll(&self) -> Result<Snapshot> {
-        let (status, a, e, u, m, r) = tokio::join!(
+        let (status, a, e, u, m) = tokio::join!(
             self.get("status"),
             self.get("availability"),
             self.get("endpoints"),
             self.get("usage"),
-            self.get("models"),
-            self.get("requests")
+            self.get("models")
         );
+        let models = m.unwrap_or_default();
+        let requests = if models["requests"].is_array() {
+            Value::Null
+        } else {
+            self.get("requests").await.unwrap_or_default()
+        };
         snapshot(
             status?,
             a.unwrap_or_default(),
             e.unwrap_or_default(),
             u.unwrap_or_default(),
-            m.unwrap_or_default(),
-            r.unwrap_or_default(),
+            models,
+            requests,
         )
     }
+    async fn test_endpoint(&self, id: &str) -> Result<String, &'static str> {
+        #[cfg(test)]
+        let base = &self.base;
+        #[cfg(not(test))]
+        let base = API;
+        let origin = base.strip_suffix("/api/v1").ok_or("Invalid address")?;
+        let id = segment(id).map_err(|_| "Invalid endpoint")?;
+        let url = format!("{origin}/e/{id}/v1/chat/completions");
+        let start = std::time::Instant::now();
+        let mut body = json!({
+            "model":"default",
+            "messages":[{"role":"user","content":"Reply in 4 words or fewer: Ready!"}],
+            "max_tokens":96,
+            "stream":false
+        });
+        let reply = loop {
+            let response = self
+                .http
+                .post(&url)
+                .bearer_auth(&self.token)
+                .timeout(Duration::from_secs(90))
+                .json(&body)
+                .send()
+                .await
+                .map_err(|_| "Couldn’t reach this computer")?;
+            let status = response.status();
+            let reply = response
+                .json::<Value>()
+                .await
+                .map_err(|_| "No reply. Try again.")?;
+            if status.is_success() {
+                break reply;
+            }
+            let code = reply["error"]["code"].as_str().unwrap_or_default();
+            // Strict bindings reject aliases. Let the same endpoint supply its own model.
+            if status == reqwest::StatusCode::BAD_REQUEST
+                && code == "unsupported_capability"
+                && let Some(fields) = body.as_object_mut()
+                && fields.remove("model").is_some()
+            {
+                continue;
+            }
+            return Err(match code {
+                "node_preempted" => "Sharing unavailable. Check sharing mode.",
+                "quiet_hours" => "Quiet Hours are active",
+                "policy_rejected" => "Blocked by sharing rules",
+                "peer_disconnected" => "Computer offline",
+                "unsupported_capability" => "Chat unavailable for this model",
+                "cold_start_timeout" => "Model took too long to start",
+                _ => "No reply. Try again.",
+            });
+        };
+        let msg = &reply["choices"][0]["message"];
+        if !["content", "reasoning_content"]
+            .iter()
+            .any(|k| msg[*k].as_str().is_some_and(|s| !s.trim().is_empty()))
+        {
+            return Err("Empty reply. Try again.");
+        }
+        Ok(format!("Ready · {:.1}s", start.elapsed().as_secs_f32()))
+    }
     async fn dispatch(&self, c: Command) -> Result<Event> {
+        let generation = if let Command::Invite(_, _, generation) = &c {
+            *generation
+        } else {
+            0
+        };
+        let success = match &c {
+            Command::Control(TrayCommand::Pause) => "Sharing paused",
+            Command::Control(TrayCommand::Resume) => "Sharing resumed",
+            Command::Control(TrayCommand::Stop) => "Sharing stopped",
+            Command::Confirm(_, _, true) => "Request approved",
+            Command::Confirm(_, _, false) => "Request denied",
+            Command::Quota(_) => "Storage limit saved",
+            Command::RenameNode(_) => "Name saved",
+            Command::SetProfile(_) => "Sharing mode saved",
+            Command::Quiet(..) | Command::Workdays | Command::ClearQuiet => "Quiet Hours saved",
+            Command::CancelRequest(_) => "Request cancelled",
+            Command::RemoveModel(..) => "Model removed",
+            Command::ImportLocal(..) => "Model imported",
+            Command::Policy(..) => "Model access saved",
+            Command::Propose(..) | Command::Request(..) => "Request sent",
+            _ => "Saved",
+        };
         let (path, body) = match c {
+            Command::TestEndpoint(id) => {
+                let result = self.test_endpoint(&id).await.map_err(String::from);
+                return Ok(Event::TestResult(id, result));
+            }
+            Command::Confirm(id, fp, approve) => (
+                format!("collectives/{}/confirm", segment(&id)?),
+                json!({"fingerprint":fp,"approve":approve}),
+            ),
+            Command::CancelRequest(id) => (format!("requests/{}/cancel", segment(&id)?), json!({})),
+            Command::ConnectTool(tool) => {
+                return Ok(Event::Message(
+                    tokio::task::spawn_blocking(move || services::connect_tool(&tool)).await??,
+                ));
+            }
+            Command::CopyToken => return Ok(Event::Token(self.token.clone())),
+            Command::SyncOpenCode => {
+                let list = self.get("endpoints").await?;
+                return Ok(Event::Message(
+                    crate::services::sync_opencode(&list).unwrap_or_else(|_| {
+                        "Sync stopped. Check the OpenCode file and provider names.".into()
+                    }),
+                ));
+            }
+            Command::RenameNode(name) => ("control/node-alias".into(), json!({"node_alias":name})),
+            Command::CompleteOnboarding(completed) => (
+                "control/onboarding".into(),
+                json!({ "completed":completed }),
+            ),
+            Command::SetProfile(profile) => (
+                "control/profile".into(),
+                json!({"target_id":"all","profile":profile.to_lowercase()}),
+            ),
+            Command::JoinCollective(token) => {
+                ("collectives/join".into(), json!({"qr_base64url":token}))
+            }
+            Command::RemoveModel(target, id) => (
+                "models/remove".into(),
+                json!({"target_id":target,"model_id":id}),
+            ),
+            Command::ImportLocal(target, path) => (
+                "models/import-local".into(),
+                json!({"target_id":target,"path":path}),
+            ),
             Command::Create(name) => ("collectives".into(), json!({"name":name})),
             Command::Control(TrayCommand::Stop) => ("control/stop-now".into(), json!({})),
             Command::Control(TrayCommand::Resume) => ("control/resume".into(), json!({})),
@@ -241,19 +627,21 @@ impl Node {
                 "control/quota".into(),
                 json!({"bytes":u64::from(gb)*1_000_000_000}),
             ),
-            Command::Invite(id) => (format!("collectives/{}/invite", segment(&id)?), json!({})),
-            Command::Accept(id, false) => (format!("requests/{}/accept", segment(&id)?), json!({})),
-            Command::Accept(id, true) => {
-                let list = self.get("models").await?;
-                let r = rows(&list, "requests")
-                    .iter()
-                    .find(|r| r["id"] == id)
-                    .context("Request closed")?;
-                (
-                    "models/install".into(),
-                    json!({"descriptor":r["candidates"][0],"pin":true}),
-                )
-            }
+            Command::Invite(id, confirm, _) => (
+                format!("collectives/{}/invite", segment(&id)?),
+                json!({"confirm_on_redeem":confirm}),
+            ),
+            Command::Accept(id, _) => (format!("requests/{}/accept", segment(&id)?), json!({})),
+            Command::AcceptTarget {
+                id,
+                anyway,
+                target,
+                sha256,
+                ..
+            } => (
+                format!("requests/{}/accept", segment(&id)?),
+                json!({"sha256":sha256,"target_id":target,"install_anyway":anyway}),
+            ),
             Command::Install(target, m) => (
                 "models/install".into(),
                 json!({"target_id":target,"descriptor":m,"pin":true}),
@@ -262,24 +650,18 @@ impl Node {
                 "requests".into(),
                 json!({"collective_id":id,"candidates":[m],"desired_node_count":1}),
             ),
-            Command::Quiet(start, end) => {
-                let status = self.get("status").await?;
-                let mut schedule: popcorn_core::QuietHoursSchedule =
-                    serde_json::from_value(status["quiet_hours"].clone())?;
-                schedule.windows = (0..7)
-                    .map(|day_of_week| popcorn_core::QuietWindow {
-                        day_of_week,
-                        start_minute: start,
-                        end_minute: end,
-                    })
-                    .collect();
-                schedule.validate()?;
+            Command::Quiet(..) | Command::Workdays | Command::ClearQuiet => {
+                let schedule = quiet_schedule(&self.get("status").await?, &c)?;
                 ("control/quiet-hours".into(), json!(schedule))
             }
             Command::Policy(target, id, choice) => {
                 let list = self.get("models").await?;
                 let p = serde_json::from_value(list["policies"][&target].clone())?;
-                let policy = crate::catalog::edit(p, id, &choice);
+                let hash = rows(&list, "installed")
+                    .iter()
+                    .find(|r| r["target"] == target && r["model"]["id"] == id)
+                    .and_then(|r| r["model"]["sha256"].as_str());
+                let policy = crate::catalog::edit(p, id, hash, &choice);
                 (
                     "control/policy".into(),
                     json!({"target_id":target,"policy":policy}),
@@ -288,10 +670,7 @@ impl Node {
             Command::Catalog(index, query) => {
                 let list = self.get("models").await?;
                 let status = self.get("status").await?;
-                let targets: Vec<_> = rows(&status, "targets")
-                    .iter()
-                    .map(|t| (field(t, "id"), field(t, "label")))
-                    .collect();
+                let targets = gpu_targets(&status);
                 let entries = if index == 1 {
                     let page = self
                         .request("models", None)
@@ -304,18 +683,44 @@ impl Node {
                         .await?;
                     rows(&page, "models").to_vec()
                 } else {
-                    let bytes = tokio::fs::read(&query).await?;
-                    popcorn_runtime::ModelCatalogManager::load_json(
-                        &bytes,
-                        popcorn_core::ModelCatalogOrigin::LocalFile,
-                    )?
-                    .into_iter()
-                    .map(|m| json!(m))
-                    .collect()
+                    let (bytes, origin) =
+                        if query.starts_with("http://") || query.starts_with("https://") {
+                            let mut response = self
+                                .http
+                                .get(&query)
+                                .timeout(Duration::from_secs(30))
+                                .send()
+                                .await?
+                                .error_for_status()?;
+                            let mut bytes = Vec::new();
+                            while let Some(chunk) = response.chunk().await? {
+                                ensure!(
+                                    bytes.len() + chunk.len() <= 8 * 1024 * 1024,
+                                    "Manifest too large"
+                                );
+                                bytes.extend_from_slice(&chunk);
+                            }
+                            (bytes, popcorn_core::ModelCatalogOrigin::CustomUrl(query))
+                        } else {
+                            (
+                                tokio::fs::read(&query).await?,
+                                popcorn_core::ModelCatalogOrigin::LocalFile,
+                            )
+                        };
+                    popcorn_runtime::ModelCatalogManager::load_json(&bytes, origin)?
+                        .into_iter()
+                        .map(|m| json!(m))
+                        .collect()
                 };
                 let entries = entries
                     .iter()
-                    .map(|m| crate::catalog::model(m, &list["policies"], &targets))
+                    .map(|m| {
+                        let mut model = crate::catalog::model(m, &list["policies"], &targets);
+                        if index == 1 && m["catalog_origin"].is_null() {
+                            model.catalog = "Hugging Face".into();
+                        }
+                        model
+                    })
                     .collect();
                 return Ok(Event::Catalog(index, entries));
             }
@@ -334,7 +739,9 @@ impl Node {
             }
             _ => anyhow::bail!("Not a Node command"),
         };
-        let timeout = if path.ends_with("/accept") || path == "models/install" {
+        let timeout = if path.ends_with("/accept")
+            || matches!(path.as_str(), "models/install" | "models/import-local")
+        {
             3600
         } else {
             15
@@ -343,8 +750,60 @@ impl Node {
             .request(&path, Some(body))
             .timeout(Duration::from_secs(timeout))
             .send()
-            .await?
-            .error_for_status()?;
+            .await?;
+        if path == "control/onboarding" && response.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(Event::Completed(false));
+        }
+        if !response.status().is_success() {
+            let status = response.status();
+            let doc = response.json::<Value>().await.unwrap_or_default();
+            let error = &doc["error"];
+            let message = error["message"]
+                .as_str()
+                .or_else(|| error.as_str())
+                .or_else(|| doc["message"].as_str())
+                .or_else(|| error["code"].as_str())
+                .unwrap_or_default();
+            let lower = format!(
+                "{} {} {}",
+                message,
+                error["code"].as_str().unwrap_or_default(),
+                doc["code"].as_str().unwrap_or_default()
+            )
+            .to_lowercase()
+            .replace('_', " ");
+            if status.as_u16() == 507 || lower.contains("quota") || lower.contains("storage limit")
+            {
+                anyhow::bail!("Storage limit reached")
+            }
+            if [
+                "network",
+                "dns",
+                "connection failed",
+                "offline",
+                "no internet",
+            ]
+            .iter()
+            .any(|s| lower.contains(s))
+            {
+                anyhow::bail!("No internet")
+            }
+            if message.is_empty() {
+                anyhow::bail!("Request failed ({status})")
+            }
+            anyhow::bail!("{}", message.chars().take(150).collect::<String>())
+        }
+        match path.as_str() {
+            "collectives" => {
+                return Ok(Event::Created(field(
+                    &response.json::<Value>().await?,
+                    "collective_id",
+                )));
+            }
+            "collectives/join" => return Ok(Event::Joined),
+            "control/onboarding" => return Ok(Event::Completed(true)),
+            _ => {}
+        }
         if path.ends_with("/invite") {
             let reply = response.json::<Value>().await?;
             let token = reply["qr_base64url"]
@@ -353,10 +812,11 @@ impl Node {
             popcorn_pqc::qr::QrCommitment::from_token(token)?;
             return Ok(Event::Ticket(
                 path.split('/').nth(1).unwrap_or_default().into(),
+                generation,
                 token.into(),
             ));
         }
-        Ok(Event::Message("Node updated".into()))
+        Ok(Event::Message(success.into()))
     }
 }
 pub fn start() -> (Sender, mpsc::Receiver<Event>) {
@@ -370,6 +830,14 @@ pub fn start() -> (Sender, mpsc::Receiver<Event>) {
         runtime.block_on(worker(commands, events))
     });
     (tx, rx)
+}
+fn update_error(e: anyhow::Error, fallback: &str) -> String {
+    let msg = e.to_string();
+    if msg.starts_with("Update ") || msg.starts_with("Run Popcorn") {
+        msg
+    } else {
+        fallback.into()
+    }
 }
 async fn worker(mut commands: channel::UnboundedReceiver<Command>, events: mpsc::Sender<Event>) {
     let http = Client::builder()
@@ -388,17 +856,66 @@ async fn worker(mut commands: channel::UnboundedReceiver<Command>, events: mpsc:
             c=commands.recv()=>match c{Some(c)=>c,None=>break},
             Some(result)=tasks.join_next()=>{if let Ok(event)=result{let _=events.send(event);}timer.reset_immediately();continue}
         };
-        if matches!(cmd, Command::Update) {
-            tasks.spawn(async {
-                Event::Update(
-                    crate::services::check_update()
+        if matches!(cmd, Command::DetectTools) {
+            let _ = events.send(Event::Tools(crate::services::tools()));
+            continue;
+        }
+        if let Command::CheckUpdate { .. } = cmd {
+            let _ = events.send(Event::UpdateState(UpdateState::Checking));
+            tasks.spawn(async move {
+                Event::UpdateState(match services::check_update().await {
+                    Ok(info) if info.available => UpdateState::Available(info),
+                    Ok(_) => UpdateState::UpToDate,
+                    Err(e) => UpdateState::Error(update_error(e, "Couldn’t check for updates.")),
+                })
+            });
+            continue;
+        }
+        if let Command::InstallUpdate(name, url) = cmd {
+            let _ = events.send(Event::UpdateState(UpdateState::Downloading));
+            let sender = events.clone();
+            tasks.spawn(async move {
+                Event::UpdateState(match services::install_update(&name, &url).await {
+                    Ok(child) => {
+                        let _ = sender.send(Event::UpdateState(UpdateState::Installing));
+                        match tokio::time::timeout(
+                            Duration::from_secs(300),
+                            tokio::task::spawn_blocking(move || child.wait_with_output()),
+                        )
                         .await
-                        .unwrap_or_else(|_| "Update check failed".into()),
-                )
+                        {
+                            Err(_) => UpdateState::Error(
+                                "Installer timed out. Check the installer before retrying.".into(),
+                            ),
+                            Ok(Ok(Ok(output))) if output.status.success() => {
+                                UpdateState::RestartRequired
+                            }
+                            Ok(Ok(Ok(output))) => {
+                                let stderr = String::from_utf8_lossy(&output.stderr);
+                                let reason = stderr
+                                    .lines()
+                                    .rev()
+                                    .find(|l| !l.trim().is_empty())
+                                    .unwrap_or("Check permissions.");
+                                UpdateState::Error(format!(
+                                    "Installer failed. {}",
+                                    reason.chars().take(100).collect::<String>()
+                                ))
+                            }
+                            _ => UpdateState::Error("Installer failed. Try again.".into()),
+                        }
+                    }
+                    Err(e) => UpdateState::Error(update_error(e, "Update failed. Try again.")),
+                })
             });
             continue;
         }
         let Ok(token) = token() else {
+            if let Command::TestEndpoint(id) = cmd {
+                let _ = events.send(Event::TestResult(id, Err("Reconnect to test".into())));
+            } else if !matches!(cmd, Command::Refresh) {
+                let _ = events.send(Event::Failed(cmd, "Computer offline".into()));
+            }
             if events.send(Event::Offline).is_err() {
                 break;
             }
@@ -425,26 +942,44 @@ async fn worker(mut commands: channel::UnboundedReceiver<Command>, events: mpsc:
         } else if matches!(
             cmd,
             Command::Accept(..)
+                | Command::AcceptTarget { .. }
+                | Command::TestEndpoint(..)
+                | Command::ImportLocal(..)
+                | Command::JoinCollective(..)
                 | Command::Install(..)
                 | Command::Catalog(..)
                 | Command::Create(..)
                 | Command::Invite(..)
                 | Command::Request(..)
                 | Command::Propose(..)
+                | Command::ConnectTool(_)
         ) {
             tasks.spawn(async move {
-                node.dispatch(cmd)
-                    .await
-                    .unwrap_or_else(|_| Event::Message("Node request failed".into()))
+                let download = cmd.download_id();
+                let result = node.dispatch(cmd.clone()).await.map_err(|e| e.to_string());
+                if let Some(id) = download {
+                    Event::Finished(id, result.map(|_| ()))
+                } else {
+                    result.unwrap_or_else(|e| Event::Failed(cmd, e))
+                }
             });
         } else {
             if let Some(pending) = polling.take() {
                 pending.abort();
             }
+            let failure = match cmd {
+                Command::Quota(_) => {
+                    "Couldn’t change storage. Check available space and wait for downloads to finish."
+                }
+                Command::RenameNode(_) => {
+                    "Couldn’t save the name. Check your Node version and try again."
+                }
+                _ => "Couldn’t save changes. Check your Node and try again.",
+            };
             let result = node
                 .dispatch(cmd)
                 .await
-                .unwrap_or_else(|_| Event::Message("Node command failed".into()));
+                .unwrap_or_else(|_| Event::Message(failure.into()));
             let _ = events.send(result);
             timer.reset_immediately();
         }
@@ -491,6 +1026,27 @@ async fn control_wire_protocol() -> Result<()> {
             ("control/stop-now", json!({})),
             ("control/quota", json!({"bytes":120000000000u64})),
             ("requests/r_1/accept", json!({})),
+            ("requests/r_1/cancel", json!({})),
+            (
+                "requests/r_2/accept",
+                json!({"target_id":"gpu","sha256":"hash","install_anyway":true}),
+            ),
+            ("control/node-alias", json!({"node_alias":"Studio"})),
+            ("control/onboarding", json!({"completed":true})),
+            (
+                "control/profile",
+                json!({"target_id":"all","profile":"dedicated"}),
+            ),
+            (
+                "collectives/group/confirm",
+                json!({"fingerprint":"fp","approve":false}),
+            ),
+            ("collectives/join", json!({"qr_base64url":"test"})),
+            ("models/remove", json!({"target_id":"gpu","model_id":"m"})),
+            (
+                "models/import-local",
+                json!({"target_id":"gpu","path":"/models/a.gguf"}),
+            ),
         ] {
             let (socket, _) = listener.accept().await?;
             let mut reader = BufReader::new(socket);
@@ -530,8 +1086,195 @@ async fn control_wire_protocol() -> Result<()> {
         Command::Control(TrayCommand::Stop),
         Command::Quota(120),
         Command::Accept("r_1".into(), false),
+        Command::CancelRequest("r_1".into()),
+        Command::AcceptTarget {
+            id: "r_2".into(),
+            target: "gpu".into(),
+            model: "m".into(),
+            sha256: "hash".into(),
+            anyway: true,
+        },
+        Command::RenameNode("Studio".into()),
+        Command::CompleteOnboarding(true),
+        Command::SetProfile("Dedicated".into()),
+        Command::Confirm("group".into(), "fp".into(), false),
+        Command::JoinCollective("test".into()),
+        Command::RemoveModel("gpu".into(), "m".into()),
+        Command::ImportLocal("gpu".into(), "/models/a.gguf".into()),
     ] {
         node.dispatch(cmd).await?;
     }
     server.await?
+}
+
+#[test]
+fn live_hardware_and_installed_catalog() {
+    let target = json!({"id":"gpu","label":"RTX 3060","vram_bytes":12_u64<<30,
+        "reserve_bytes":1_u64<<30,"sharing_profile":"dedicated","enabled":true});
+    let mut second = target.clone();
+    second["id"] = json!("gpu2");
+    let status = json!({"node_alias":"Desk","quiet_schedule_label":"Off","quiet_now":false,
+        "eligible_any":true,"onboarding_completed":true,"targets":[target,second],
+        "p2p":[{"collective_id":"other","pending_redemptions":["wrong"]},{"collective_id":"abc","pending_redemptions":["fp"]}],
+        "collectives":[{"name":"Home","collective_id":"abc","peer_count":2,"member_count":3}]});
+    let descriptor = popcorn_runtime::ModelCatalogManager::bundled().remove(0);
+    let models = json!({"quota_bytes":40_000_000_000u64,"used_bytes":3_000_000_000u64,
+        "reserved_bytes":1_000_000_000u64,"models":[descriptor],
+        "installed":[{"model":descriptor,"target":"gpu","pin":true}],
+        "policies":{"gpu":{"pinned_installed":[descriptor.id]}},
+        "requests":[{"id":"r","model":descriptor.name,"claims":0,"desired":1,"candidates":[descriptor]}]});
+    let data = snapshot(
+        status,
+        Value::Null,
+        Value::Null,
+        Value::Null,
+        models,
+        Value::Null,
+    )
+    .unwrap();
+    let d = &data.devices[0];
+    assert_eq!(d.targets_summary, "2× RTX 3060 · 24 GB");
+    assert_eq!(d.reserve_gb, 2.);
+    assert_eq!(d.quiet_schedule, "Off");
+    assert_eq!(d.profile, "Dedicated");
+    assert_eq!(d.sharing(), Sharing::Ready);
+    assert_eq!((d.quota_gb, d.pinned_gb), (40, 4.));
+    assert_eq!(data.collectives[0].pending_redemptions, ["fp"]);
+    assert_eq!(data.collectives[0].summary, "3 people · 3 computers");
+    assert!(data.onboarding_completed && data.has_local_token);
+    assert!(data.models[0].installed);
+    assert_eq!(
+        data.models[0].context_length,
+        descriptor.recommended_context
+    );
+    assert_eq!(data.installed[0].target_label, "RTX 3060 #1");
+    assert_eq!(data.installed[0].policy, "Pinned");
+    assert_eq!(data.requests[0].candidates[0].sha256, descriptor.sha256);
+}
+
+#[test]
+fn quiet_presets_keep_owner_pause_and_use_monday_first() {
+    let status =
+        json!({"quiet_hours":{"windows":[],"manual_pause":{"reason":"break","until_unix":null}}});
+    let weekdays = quiet_schedule(&status, &Command::Workdays).unwrap();
+    assert_eq!(weekdays.windows.len(), 5);
+    assert_eq!(
+        schedule_label(&json!({"quiet_hours":weekdays,"quiet_schedule_label":"Custom schedule"})),
+        "Weekdays 9 AM – 5 PM"
+    );
+    assert!(
+        weekdays
+            .windows
+            .iter()
+            .all(|w| w.day_of_week < 5 && w.start_minute == 540 && w.end_minute == 1020)
+    );
+    let nights = quiet_schedule(&status, &Command::Quiet(1380, 420)).unwrap();
+    assert_eq!(nights.windows.len(), 7);
+    let off = quiet_schedule(&json!({"quiet_hours":nights}), &Command::ClearQuiet).unwrap();
+    assert!(off.windows.is_empty());
+    assert_eq!(off.manual_pause, nights.manual_pause);
+    assert!(off.manual_pause.is_some());
+}
+
+#[tokio::test]
+async fn chat_test_is_authenticated_and_returns_timed_reply() -> Result<()> {
+    exercise_chat(false).await
+}
+#[tokio::test]
+async fn chat_retries_when_default_alias_is_unsupported() -> Result<()> {
+    exercise_chat(true).await
+}
+#[cfg(test)]
+async fn exercise_chat(strict: bool) -> Result<()> {
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let node = Node {
+        base: format!("http://{}/api/v1", listener.local_addr()?),
+        http: Client::builder().no_proxy().build()?,
+        token: "wire-test".into(),
+    };
+    let server = tokio::spawn(async move {
+        for retry in 0..=u8::from(strict) {
+            let (socket, _) =
+                tokio::time::timeout(Duration::from_secs(2), listener.accept()).await??;
+            let mut reader = BufReader::new(socket);
+            let mut line = String::new();
+            reader.read_line(&mut line).await?;
+            assert_eq!(line, "POST /e/b_1/v1/chat/completions HTTP/1.1\r\n");
+            let mut length = 0;
+            let mut auth = false;
+            loop {
+                line.clear();
+                ensure!(reader.read_line(&mut line).await? > 0, "Incomplete request");
+                if line == "\r\n" {
+                    break;
+                }
+                if let Some((name, value)) = line.split_once(':') {
+                    if name.eq_ignore_ascii_case("content-length") {
+                        length = value.trim().parse()?;
+                    }
+                    if name.eq_ignore_ascii_case("authorization") {
+                        auth = value.trim() == "Bearer wire-test";
+                    }
+                }
+            }
+            assert!(auth);
+            let mut bytes = vec![0; length];
+            reader.read_exact(&mut bytes).await?;
+            let mut expected = json!({"model":"default","messages":[{"role":"user","content":"Reply in 4 words or fewer: Ready!"}],"max_tokens":96,"stream":false});
+            if retry > 0 {
+                expected.as_object_mut().unwrap().remove("model");
+            }
+            assert_eq!(serde_json::from_slice::<Value>(&bytes)?, expected);
+            let (status, reply) = if strict && retry == 0 {
+                (
+                    "400 Bad Request",
+                    r#"{"error":{"code":"unsupported_capability"}}"#,
+                )
+            } else {
+                (
+                    "200 OK",
+                    if strict {
+                        r#"{"choices":[{"message":{"content":"","reasoning_content":"thinking"}}]}"#
+                    } else {
+                        r#"{"choices":[{"message":{"content":"Ready!"}}]}"#
+                    },
+                )
+            };
+            reader
+            .get_mut()
+            .write_all(
+                format!(
+                    "HTTP/1.1 {status}\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{reply}",
+                    reply.len()
+                )
+                .as_bytes(),
+            )
+            .await?;
+        }
+        Ok::<(), anyhow::Error>(())
+    });
+    let result = node.dispatch(Command::TestEndpoint("b_1".into())).await?;
+    server.await??;
+    let Event::TestResult(id, Ok(reply)) = result else {
+        anyhow::bail!("Missing result")
+    };
+    assert_eq!(id, "b_1");
+    assert!(reply.starts_with("Ready · ") && reply.ends_with("s"));
+    Ok(())
+}
+
+#[test]
+fn availability_and_target_labels_survive_grouping() {
+    let mut list = bindings(
+        &json!({"bindings":[{"binding":{"binding_id":"b_1","node_alias":"Desk","model_id":"abc"},"target_label":"RTX 3060"}]}),
+        &json!({"cols":["state","binding_id","tok_s","policy_filtered"],"rows":[["busy","b_1",22.5,true]]}),
+    );
+    let b = &mut list[0];
+    assert_eq!(b.state, "Busy");
+    assert!(b.policy_filtered);
+    assert_eq!(b.tok_s, Some(22.5));
+    assert_eq!(b.target_label, "RTX 3060");
+    b.display = "Bright Model".into();
+    assert_eq!(groups(&list, "bright").len(), 1);
 }

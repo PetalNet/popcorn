@@ -184,6 +184,10 @@ async fn explicit_providers_and_safe_merge() {
     let (url, _) = mock().await;
     let stdout = success(
         cli(&url)
+            .env(
+                "POPCORN_DATA_DIR",
+                dirs::home_dir().unwrap().join("popcorn-test"),
+            )
             .args(["opencode", "export"])
             .output()
             .await
@@ -193,10 +197,12 @@ async fn explicit_providers_and_safe_merge() {
     let doc: Value = serde_json::from_str(&stdout).unwrap();
     assert_eq!(doc["provider"].as_object().unwrap().len(), 2);
     for (node, id) in [("mac-m4", "a"), ("win-3060", "b")] {
-        let p = &doc["provider"][node];
+        let p = &doc["provider"][format!("popcorn-{node}")];
         assert_eq!(p["models"]["qwen"]["name"], "qwen");
         assert_eq!(p["npm"], "@ai-sdk/openai-compatible");
-        assert_eq!(p["options"]["apiKey"], "{env:POPCORN_LOCAL_TOKEN}");
+        assert_eq!(p["name"], format!("Popcorn · {node}"));
+        #[cfg(unix)]
+        assert_eq!(p["options"]["apiKey"], "{file:~/popcorn-test/local_token}");
         assert_eq!(p["options"]["baseURL"], format!("{url}/e/{id}/v1"));
     }
     let tmp = tempdir().unwrap();

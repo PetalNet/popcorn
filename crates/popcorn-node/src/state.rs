@@ -77,6 +77,10 @@ pub(crate) struct Mapping {
 }
 #[derive(Default, Serialize, Deserialize)]
 pub(crate) struct Registry {
+    #[serde(default)]
+    pub node_alias: Option<String>,
+    #[serde(default)]
+    pub onboarding_completed: bool,
     pub models: Vec<Installation>,
     pub bindings: BTreeMap<BindingId, Mapping>,
     pub profiles: BTreeMap<ComputeTargetId, SharingProfile>,
@@ -334,6 +338,28 @@ impl PopcornNode {
     pub fn local_token(&self) -> &str {
         &self.0.token
     }
+    pub fn node_alias(&self) -> String {
+        self.lock()
+            .registry
+            .node_alias
+            .clone()
+            .unwrap_or_else(|| self.config().node_alias.clone())
+    }
+    pub fn set_node_alias(&self, alias: String) -> Result<String> {
+        let alias = alias.trim();
+        ensure(!alias.is_empty() && alias.chars().count() <= 48)?;
+        let mut s = self.lock();
+        s.registry.node_alias = Some(alias.to_owned());
+        self.save(&s)?;
+        self.0.changed.notify_one();
+        Ok(alias.to_owned())
+    }
+    pub fn set_onboarding_completed(&self, completed: bool) -> Result<bool> {
+        let mut s = self.lock();
+        s.registry.onboarding_completed = completed;
+        self.save(&s)?;
+        Ok(completed)
+    }
     pub fn config(&self) -> &NodeConfig {
         &self.0.config
     }
@@ -416,27 +442,36 @@ impl PopcornNode {
         self.pause(None, "stop_now")
     }
     fn pause(&self, until_unix: Option<i64>, reason: &str) -> Result<()> {
-        let mut q = self.lock().schedule.clone();
-        q.manual_pause = Some(ManualPause {
+        self.set_manual_pause(Some(ManualPause {
             until_unix,
             reason: reason.into(),
-        });
-        self.update_quiet_hours(q)
+        }))
     }
     pub fn pause_for(&self, seconds: u64) -> Result<()> {
         ensure(seconds > 0 && seconds < i64::MAX as u64 - now() as u64)?;
         self.pause(Some(now() + seconds as i64), "manual")
     }
     pub fn resume_auto(&self) -> Result<()> {
-        let mut q = self.lock().schedule.clone();
-        q.manual_pause = None;
-        self.update_quiet_hours(q)
+        self.set_manual_pause(None)
+    }
+    fn set_manual_pause(&self, pause: Option<ManualPause>) -> Result<()> {
+        self.update_schedule(|s| {
+            for t in s.targets.values_mut() {
+                if t.info.sharing_profile == SharingProfile::Manual {
+                    t.evaluator.manual_enabled = pause.is_none();
+                }
+            }
+            s.schedule.manual_pause = pause;
+        })
     }
     pub fn update_quiet_hours(&self, schedule: QuietHoursSchedule) -> Result<()> {
         schedule.validate()?;
+        self.update_schedule(|s| s.schedule = schedule)
+    }
+    fn update_schedule(&self, update: impl FnOnce(&mut Data)) -> Result<()> {
         {
             let mut s = self.lock();
-            s.schedule = schedule;
+            update(&mut s);
             let persisted = s.db.set_quiet_hours(&s.schedule);
             drop(s);
             self.evaluate();
@@ -446,12 +481,27 @@ impl PopcornNode {
         Ok(())
     }
     pub fn set_sharing_profile(&self, id: ComputeTargetId, p: SharingProfile) -> Result<()> {
+        self.apply_profile(Some(id), p)
+    }
+    pub fn set_all_sharing_profiles(&self, p: SharingProfile) -> Result<()> {
+        self.apply_profile(None, p)
+    }
+    fn apply_profile(&self, id: Option<ComputeTargetId>, p: SharingProfile) -> Result<()> {
         {
             let mut s = self.lock();
-            let t = s.targets.get_mut(&id).ok_or(Missing)?;
-            t.info.sharing_profile = p;
-            t.evaluator = rt::EligibilityEvaluator::new(p);
-            s.registry.profiles.insert(id, p);
+            let Data {
+                targets, registry, ..
+            } = &mut *s;
+            if id.as_ref().is_some_and(|id| !targets.contains_key(id)) {
+                return Err(Missing);
+            }
+            for (key, t) in targets {
+                if id.as_ref().map_or(t.info.enabled, |id| id == key) {
+                    t.info.sharing_profile = p;
+                    t.evaluator = rt::EligibilityEvaluator::new(p);
+                    registry.profiles.insert(key.clone(), p);
+                }
+            }
             self.save(&s)?;
         }
         self.evaluate();

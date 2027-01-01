@@ -1,10 +1,12 @@
 use super::*;
+use models::{fit_badge, model_size};
 use popcorn_pqc::qr::QrCommitment;
 
 fn grid(code: QrCommitment) -> Option<impl IntoElement> {
     let matrix = code.matrix().ok()?;
     let width = matrix.width();
-    let side = px((width + 8) as f32 * 4.);
+    let scale = (300 / (width + 8)).clamp(1, 4);
+    let side = px(((width + 8) * scale) as f32);
     Some(
         canvas(
             |_, _, _| (),
@@ -13,11 +15,14 @@ fn grid(code: QrCommitment) -> Option<impl IntoElement> {
                 for (i, color) in matrix.into_colors().into_iter().enumerate() {
                     if color.select(true, false) {
                         let offset = point(
-                            px(((i % width + 4) * 4) as f32),
-                            px(((i / width + 4) * 4) as f32),
+                            px(((i % width + 4) * scale) as f32),
+                            px(((i / width + 4) * scale) as f32),
                         );
                         window.paint_quad(fill(
-                            Bounds::new(bounds.origin + offset, size(px(4.), px(4.))),
+                            Bounds::new(
+                                bounds.origin + offset,
+                                size(px(scale as f32), px(scale as f32)),
+                            ),
                             rgb(0),
                         ));
                     }
@@ -28,299 +33,483 @@ fn grid(code: QrCommitment) -> Option<impl IntoElement> {
     )
 }
 impl Desktop {
-    pub(super) fn invite(&mut self, index: usize) {
-        self.s.collective = index;
-        self.s.pairing = false;
-        self.s.sheet = Sheet::QrInvite;
-        self.s.qr = None;
-        if self.s.live {
-            if let Some(group) = self.s.data.collectives.get(index) {
-                self.send(Command::Invite(group.id.clone()));
-            }
+    pub(super) fn join(&mut self, cx: &Cx) {
+        let token = self.ticket.read(cx).value().trim().to_owned();
+        if valid_ticket(&token).is_some() {
+            self.send(Command::JoinCollective(token))
         } else {
-            // Expired, empty commitments cannot grant membership.
-            let mut bytes = [0; 146];
-            bytes[..4].copy_from_slice(b"PC\x01\x10");
-            self.s.qr = QrCommitment::decode(&bytes).ok().map(|qr| qr.to_token());
+            self.s.message = "Invalid or expired invite.".into()
         }
     }
-    pub(super) fn sheet(&self, p: Palette, cx: &Cx) -> Div {
-        let mut sheet = col()
-            .w(px(540.))
-            .p(px(24.))
-            .rounded_t(px(24.))
-            .rounded_b(px(18.))
-            .bg(p.raised)
+
+    pub(super) fn create(&mut self, cx: &Cx) {
+        let name = self.collective_name.read(cx).value().trim().to_owned();
+        if name.is_empty() {
+            self.s.message = "Enter a Collective name first.".into()
+        } else {
+            self.send(Command::Create(name))
+        }
+    }
+
+    pub(super) fn apply_hours(&mut self, cx: &Cx) {
+        if let Some((a, b)) = daily_hours(&self.hours.read(cx).value()) {
+            self.send(Command::Quiet(a, b));
+            self.s.quiet_custom_open = false
+        } else {
+            self.s.message = "Use different times, like 23:00–07:00".into()
+        }
+    }
+
+    pub(super) fn invite(&mut self, index: usize) {
+        self.s.collective = index;
+        self.s.invite_tab = 0;
+        self.s.qr = None;
+        if !self.s.onboarding_active {
+            self.s.sheet = Sheet::QrInvite
+        }
+        if let Some(g) = self.s.data.collectives.get(index) {
+            self.s.invite_generation += 1;
+            self.send(Command::Invite(
+                g.id.clone(),
+                self.s.confirm_on_redeem,
+                self.s.invite_generation,
+            ))
+        }
+    }
+    pub(super) fn quiet(&self, p: Palette, cx: &Cx) -> Div {
+        let schedule = &self.s.node().quiet_schedule;
+        let mut chips = row().flex_wrap().gap(px(6.));
+        for (i, (name, value)) in [
+            ("Off", "Off"),
+            ("11 PM – 7 AM", "23:00–07:00"),
+            ("9 AM – 5 PM", "Weekdays 9 AM – 5 PM"),
+            ("Custom", "Custom schedule"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            chips = chips.child(chip(
+                ("quiet", i),
+                name,
+                if self.s.quiet_custom_open {
+                    i == 3
+                } else {
+                    schedule == value
+                        || (i == 3
+                            && !matches!(
+                                schedule.as_str(),
+                                "Off" | "23:00–07:00" | "Weekdays 9 AM – 5 PM"
+                            ))
+                },
+                p,
+                cx,
+                move |v, _| {
+                    v.s.quiet_custom_open = i == 3 && !v.s.quiet_custom_open;
+                    match i {
+                        0 => v.send(Command::ClearQuiet),
+                        1 => v.send(Command::Quiet(1380, 420)),
+                        2 => v.send(Command::Workdays),
+                        _ => {}
+                    }
+                },
+            ));
+        }
+        col()
+            .gap(px(8.))
+            .child(
+                row()
+                    .flex_wrap()
+                    .child("Quiet Hours")
+                    .child(mono(schedule.clone()).text_color(p.muted)),
+            )
+            .child(chips)
+            .when(self.s.quiet_custom_open, |c| {
+                c.child(
+                    row()
+                        .child("Every day")
+                        .child(div().flex_1().child(Input::new(&self.hours)))
+                        .child(primary("apply", "Apply", p, cx, |v, cx| v.apply_hours(cx))),
+                )
+            })
+    }
+    pub(super) fn save_name(&mut self, cx: &Cx) -> bool {
+        let value = self.alias.read(cx).value().trim().to_owned();
+        if value.is_empty() {
+            self.s.message = "Give this computer a name first.".into();
+            return false;
+        }
+        if value != self.s.node().name {
+            self.send(Command::RenameNode(value))
+        }
+        true
+    }
+    pub(super) fn create_form(&self, p: Palette, cx: &Cx) -> Div {
+        row()
             .child(
                 div()
-                    .w(px(38.))
-                    .h(px(4.))
-                    .rounded_full()
-                    .bg(p.line)
-                    .mx_auto(),
-            );
-        let d = self.s.node();
-        sheet = match self.s.sheet {
-            Sheet::Settings => sheet
-                .child(title("Settings"))
-                .child(
-                    row().child("Appearance").child(space()).child(
-                        button(
-                            "appearance",
-                            if self.s.dark { "Use Light" } else { "Use Dark" },
-                            cx,
-                            |v, cx| v.theme(cx),
-                        )
-                        .bg(p.key),
-                    ),
-                )
-                .child(
-                    row()
-                        .child("Quiet Hours")
-                        .child(space())
-                        .child(mono(d.quiet.clone())),
-                )
-                .child(
-                    row()
-                        .child(div().flex_1().child(Input::new(&self.hours)))
-                        .child(
-                            button("quiet", "Replace daily hours", cx, |v, cx| {
-                                let raw = v.hours.read(cx).value();
-                                if let Some((start, end)) = daily_hours(&raw) {
-                                    if v.s.live {
-                                        v.send(Command::Quiet(start, end));
-                                    } else {
-                                        v.s.data.devices[v.s.selected].quiet = raw.to_string();
-                                    }
-                                } else {
-                                    v.s.message = "Enter HH:MM–HH:MM".into();
-                                }
-                            })
-                            .bg(p.key),
-                        ),
-                )
-                .child(
-                    row()
-                        .child("Graphical-session autostart")
-                        .child(space())
-                        .child(label(
-                            match self.s.data.autostart {
-                                Some(true) => "Enabled",
-                                Some(false) => "Off",
-                                None => "Unknown",
-                            },
-                            p,
-                        )),
-                )
-                .child(
-                    row()
-                        .child(label(
-                            if self.s.update_status.is_empty() {
-                                self.s.data.updater.clone().unwrap_or_else(|| {
-                                    format!("Popcorn {}", env!("CARGO_PKG_VERSION"))
-                                })
-                            } else {
-                                self.s.update_status.clone()
-                            },
-                            p,
-                        ))
-                        .child(space())
-                        .child(
-                            button("check", "Check for updates", cx, |v, _| {
-                                v.send(Command::Update)
-                            })
-                            .bg(p.key),
-                        ),
-                )
-                .child(
-                    button("setup", "Onboarding", cx, |v, _| {
-                        v.s.sheet = Sheet::Onboarding
-                    })
-                    .bg(p.key),
-                ),
-            Sheet::Onboarding => sheet
-                .child(title("Set up Popcorn"))
-                .child(label(
-                    if self.s.live {
-                        "Member identity managed by this Node"
-                    } else {
-                        "Sample data · Connect a Node to set up sharing"
-                    },
-                    p,
-                ))
-                .child(
-                    button("pair", "Show pairing QR from clipboard", cx, |v, cx| {
-                        let code = cx
-                            .read_from_clipboard()
-                            .and_then(|item| item.text())
-                            .and_then(|s| QrCommitment::from_token(s.trim()).ok());
-                        if let Some(qr) = code.filter(|q| {
-                            q.purpose != popcorn_pqc::QrPurpose::InviteTicket
-                                && q.expires_at_unix > chrono::Utc::now().timestamp() as u64
-                        }) {
-                            v.s.qr = Some(qr.to_token());
-                            v.s.pairing = true;
-                            v.s.sheet = Sheet::QrInvite;
-                        } else {
-                            v.s.message = "No valid pairing code on clipboard".into();
-                        }
-                    })
-                    .bg(p.key),
-                )
-                .child(label(
-                    format!("{} · {} · {}", d.target, d.profile, d.quiet),
-                    p,
-                ))
-                .child(
-                    button("hours", "Review Quiet Hours", cx, |v, _| {
-                        v.s.sheet = Sheet::Settings
-                    })
-                    .bg(p.key),
-                )
-                .child(Input::new(&self.collective_name).h(px(44.)))
-                .child(
-                    button("create", "Create Collective", cx, |v, cx| {
-                        let name = v.collective_name.read(cx).value().trim().to_string();
-                        if !name.is_empty() {
-                            v.send(Command::Create(name));
-                            v.s.navigate(Page::Home);
-                        }
-                    })
-                    .bg(p.fill)
-                    .text_color(rgb(0xffffff)),
-                )
-                .child(
-                    button("starter", "Storage and starter models", cx, |v, _| {
-                        v.s.navigate(Page::Models)
-                    })
-                    .bg(p.key),
-                )
-                .child(
-                    button("harness", "Harness endpoints", cx, |v, _| {
-                        v.s.navigate(Page::Endpoints)
-                    })
-                    .bg(p.key),
-                )
-                .child(label(self.s.message.clone(), p)),
-            Sheet::QrInvite => sheet
-                .child(title("146-Byte QR Invite / Pairing"))
-                .child(label(
-                    if self.s.pairing {
-                        "Pairing code from clipboard · Share privately".into()
-                    } else if self.s.live {
-                        self.s
-                            .data
-                            .collectives
-                            .get(self.s.collective)
-                            .map_or("No Collective selected".into(), |g| {
-                                format!("Invite Ticket · {}", g.name)
-                            })
-                    } else {
-                        "Sample data · This code cannot join a Collective".into()
-                    },
-                    p,
-                ))
-                .children(
-                    self.s
-                        .qr
-                        .as_deref()
-                        .and_then(|t| QrCommitment::from_token(t).ok())
-                        .filter(|q| {
-                            !self.s.live
-                                || q.expires_at_unix > chrono::Utc::now().timestamp() as u64
-                        })
-                        .and_then(grid)
-                        .map(|g| row().justify_center().child(g)),
-                )
-                .when(self.s.qr.is_none(), |b| {
-                    b.child(label(self.s.message.clone(), p))
-                }),
-            Sheet::RequestModel => {
-                let mut choices = row().flex_wrap();
-                for (i, g) in self.s.data.collectives.iter().enumerate() {
-                    choices = choices.child(
-                        button(("collective", i), g.name.clone(), cx, move |v, _| {
-                            v.s.collective = i
-                        })
-                        .bg(if i == self.s.collective {
-                            p.selected
-                        } else {
-                            p.key
-                        }),
-                    );
-                }
-                sheet
-                    .child(title("Request Model from Collective"))
-                    .child(label("One hosting Node · Expires in 14 days", p))
-                    .child(choices)
-                    .when(self.s.data.collectives.is_empty(), |b| {
-                        b.child(label("Join a Collective to request a model.", p))
-                    })
-                    .child(Input::new(&self.request).h(px(44.)))
+                    .flex_1()
+                    .min_w_0()
+                    .child(Input::new(&self.collective_name)),
+            )
+            .child(primary("create", "Create Collective", p, cx, |v, cx| {
+                v.create(cx)
+            }))
+    }
+    pub(super) fn join_form(&self, p: Palette, cx: &Cx) -> Div {
+        col()
+            .child(label("Paste a private invite.", p))
+            .child(Input::new(&self.ticket))
+            .child(
+                row()
                     .child(
-                        button(
-                            "submit",
-                            if self.s.live {
-                                "Send Model Request"
-                            } else {
-                                "Preview sample request"
-                            },
-                            cx,
-                            |v, cx| {
-                                let model = v.request.read(cx).value().trim().to_owned();
-                                if !model.is_empty()
-                                    && let Some(group) = v.s.data.collectives.get(v.s.collective)
-                                {
-                                    let descriptor =
-                                        v.s.extra
-                                            .iter()
-                                            .flatten()
-                                            .chain(v.s.data.models.iter())
-                                            .find(|m| m.id == model || m.name == model)
-                                            .and_then(|m| m.descriptor.clone());
-                                    let id = group.id.clone();
-                                    v.send(match descriptor {
-                                        Some(m) => Command::Propose(id, Box::new(m)),
-                                        None => Command::Request(id, model),
-                                    });
-                                    v.s.sheet = Sheet::None;
-                                }
-                            },
-                        )
-                        .bg(p.fill)
-                        .text_color(rgb(0xffffff)),
+                        button("paste", "Paste from Clipboard", cx, |v, cx| {
+                            v.paste = cx
+                                .read_from_clipboard()
+                                .and_then(|c| c.text())
+                                .map(|s| s.trim().to_owned())
+                                .filter(|s| valid_ticket(s).is_some());
+                            if v.paste.is_none() {
+                                v.s.message = "Copy a valid invite first.".into()
+                            }
+                        })
+                        .bg(p.key),
                     )
+                    .child(space())
+                    .child(primary("join", "Join Collective", p, cx, |v, cx| {
+                        v.join(cx)
+                    })),
+            )
+    }
+    pub(super) fn ticket_card(&self, p: Palette, cx: &Cx) -> Div {
+        let group = self.s.data.collectives.get(self.s.collective);
+        let card = col().items_center().when_some(group, |c, g| {
+            c.child(title(g.name.clone()).text_size(px(16.)))
+        });
+        let card = card.child(row().child("Require my approval").child(chip(
+            "approval",
+            if self.s.confirm_on_redeem {
+                "On"
+            } else {
+                "Off"
+            },
+            self.s.confirm_on_redeem,
+            p,
+            cx,
+            |v, _| {
+                v.s.confirm_on_redeem = !v.s.confirm_on_redeem;
+                v.invite(v.s.collective);
+            },
+        )));
+        if self.s.invite_loading {
+            return card
+                .child(
+                    col()
+                        .size(px(312.))
+                        .rounded(px(12.))
+                        .bg(p.subcard)
+                        .items_center()
+                        .justify_center()
+                        .child(label("Creating invite…", p)),
+                )
+                .child(label("Expires in 15 min", p))
+                .child(div().h(px(38.)));
+        }
+        if let Some(qr) = self.s.qr.as_deref().and_then(valid_ticket).and_then(grid) {
+            card.child(
+                row()
+                    .size(px(312.))
+                    .justify_center()
+                    .bg(rgb(0xffffff))
+                    .rounded(px(12.))
+                    .child(qr),
+            )
+            .child(label("Expires in 15 min", p))
+            .child(primary(
+                "copy-ticket",
+                "Copy Invite Ticket",
+                p,
+                cx,
+                |v, cx| {
+                    if let Some(token) = &v.s.qr
+                        && valid_ticket(token).is_some()
+                    {
+                        copy(cx, token.clone());
+
+                        v.s.message = "Invite Ticket copied.".into()
+                    }
+                },
+            ))
+        } else {
+            card.child(
+                button("new-ticket", "Get a new Invite Ticket", cx, |v, _| {
+                    v.invite(v.s.collective)
+                })
+                .bg(p.key),
+            )
+        }
+    }
+    fn groups_selector(&self, p: Palette, cx: &Cx, invite: bool) -> Div {
+        row()
+            .flex_wrap()
+            .children(self.s.data.collectives.iter().enumerate().map(|(i, g)| {
+                chip(
+                    ("selector", i),
+                    g.name.clone(),
+                    i == self.s.collective,
+                    p,
+                    cx,
+                    move |v, _| {
+                        if invite {
+                            v.invite(i)
+                        } else {
+                            v.s.collective = i
+                        }
+                    },
+                )
+            }))
+    }
+    pub(super) fn open_request(&mut self, model: Option<Model>) {
+        self.fill_request = Some(model.as_ref().map_or_else(String::new, |m| m.name.clone()));
+        self.selection = model;
+        self.s.sheet = Sheet::RequestModel;
+    }
+    pub(super) fn dismiss(&mut self) {
+        self.s.sheet = Sheet::None;
+        self.s.qr = None;
+        self.s.invite_generation += 1;
+        self.s.invite_loading = false;
+        self.selection = None;
+    }
+    fn request_form(&self, p: Palette, cx: &Cx) -> Div {
+        let mut form = col().child(title("Request a Model"));
+        let groups = &self.s.data.collectives;
+        if groups.is_empty() {
+            return form.child("Join or create a group first").child(
+                row()
+                    .child(primary("join-first", "Join with Invite", p, cx, |v, _| {
+                        v.s.sheet = Sheet::JoinCollective
+                    }))
+                    .child(
+                        button("create-first", "Create Collective", cx, |v, _| {
+                            v.s.sheet = Sheet::CreateCollective
+                        })
+                        .bg(p.subcard),
+                    ),
+            );
+        }
+        form = form
+            .child(if groups.len() == 1 {
+                label(format!("For: {}", groups[0].name), p)
+            } else {
+                self.groups_selector(p, cx, false)
+            })
+            .child(
+                row()
+                    .child(div().flex_1().min_w_0().child(Input::new(&self.request)))
+                    .child(
+                        button("hf-dialog", "Search Hugging Face", cx, |v, cx| {
+                            v.load_catalog(1, v.request.read(cx).value().to_string())
+                        })
+                        .bg(p.selected)
+                        .text_color(p.on_key),
+                    ),
+            );
+        if self.s.searching {
+            form = form.child(label("Searching Hugging Face…", p));
+        }
+        if let Some(m) = &self.selection {
+            form = form.child(
+                row()
+                    .flex_wrap()
+                    .child(tag(format!("Source: {}", m.catalog), p.on_key, p.selected))
+                    .child(mono(model_size(m.size_gb)))
+                    .child(fit_badge(m, self.s.target_id(), p)),
+            );
+        } else {
+            let q = self.request.read(cx).value().trim().to_lowercase();
+            let mut list = col().gap(px(4.));
+            let mut count = 0;
+            for (i, m) in self
+                .s
+                .extra
+                .iter()
+                .flatten()
+                .chain(&self.s.data.models)
+                .filter(|m| m.name.to_lowercase().contains(&q) || m.id.to_lowercase().contains(&q))
+                .enumerate()
+            {
+                count += 1;
+                let picked = m.clone();
+                list = list.child(click(
+                    ("suggest", i),
+                    row()
+                        .gap(px(6.))
+                        .rounded(px(10.))
+                        .p(px(9.))
+                        .bg(p.subcard)
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .child(friendly(&m.name, "Model")),
+                        )
+                        .child(tag(m.catalog.clone(), p.on_key, p.selected))
+                        .child(mono(model_size(m.size_gb)))
+                        .child(fit_badge(m, self.s.target_id(), p)),
+                    cx,
+                    move |v, _| v.open_request(Some(picked.clone())),
+                ));
             }
-            Sheet::None => sheet,
+            if count == 0 && !self.s.searching {
+                form = form.child(label("No models found", p));
+            }
+            form = form.child(
+                div()
+                    .id("suggestions")
+                    .max_h(px(234.))
+                    .overflow_y_scroll()
+                    .child(list),
+            );
+        }
+        form.child(label("Requests expire after 14 days.", p))
+            .child(primary("request", "Send Model Request", p, cx, |v, cx| {
+                let name = v.request.read(cx).value().trim().to_owned();
+                let Some(model) = v.selection.as_ref().or_else(|| {
+                    v.s.data
+                        .models
+                        .iter()
+                        .chain(v.s.extra.iter().flatten())
+                        .find(|m| m.id == name || m.name.eq_ignore_ascii_case(&name))
+                }) else {
+                    v.s.message = "Choose a model from the list.".into();
+                    return;
+                };
+                if let Some(g) = v.s.data.collectives.get(v.s.collective) {
+                    let cmd = match model.descriptor.clone() {
+                        Some(m) => Command::Propose(g.id.clone(), Box::new(m)),
+                        None => Command::Request(g.id.clone(), model.id.clone()),
+                    };
+                    v.send(cmd);
+                    v.dismiss();
+                }
+            }))
+    }
+    pub(super) fn sheet(&self, p: Palette, cx: &Cx) -> Div {
+        let form = match self.s.sheet {
+            Sheet::CreateCollective => col()
+                .child(title("New Collective"))
+                .child(label("Name your private group.", p))
+                .child(self.create_form(p, cx)),
+            Sheet::JoinCollective => col()
+                .child(title("Join a Collective"))
+                .child(self.join_form(p, cx)),
+            Sheet::RequestModel => self.request_form(p, cx),
+            Sheet::QrInvite => {
+                let invite = self.s.invite_tab == 0;
+                let tabs = row()
+                    .child(chip("show-invite", "Invite", invite, p, cx, |v, _| {
+                        v.invite(v.s.collective)
+                    }))
+                    .child(chip("show-join", "Join", !invite, p, cx, |v, _| {
+                        v.s.invite_tab = 1
+                    }));
+                let content = if !invite {
+                    self.join_form(p, cx)
+                } else if self.s.data.collectives.is_empty() {
+                    col()
+                        .child("Start a Collective to invite someone.")
+                        .child(primary("new", "Create Collective", p, cx, |v, _| {
+                            v.s.sheet = Sheet::CreateCollective
+                        }))
+                } else {
+                    col()
+                        .when(self.s.data.collectives.len() > 1, |c| {
+                            c.child(self.groups_selector(p, cx, true))
+                        })
+                        .child(self.ticket_card(p, cx))
+                };
+                col().child(tabs).child(content)
+            }
+            Sheet::None => return div(),
         };
         div()
             .absolute()
             .inset_0()
             .occlude()
-            .bg(rgba(0x0000005c))
+            .track_focus(&self.dialog_focus)
+            .child(click(
+                "backdrop",
+                div().absolute().inset_0().bg(rgba(0x00000048)),
+                cx,
+                |v, _| v.dismiss(),
+            ))
             .flex()
-            .items_end()
+            .items_center()
             .justify_center()
-            .pb(px(16.))
+            .p(px(16.))
             .child(
-                sheet.child(
-                    button("dismiss", "Close", cx, |v, _| {
-                        v.s.sheet = Sheet::None;
-                        v.s.qr = None;
-                    })
-                    .bg(p.key),
-                ),
+                col()
+                    .flex_shrink(1.)
+                    .max_h(relative(1.))
+                    .occlude()
+                    .w_full()
+                    .max_w(px(560.))
+                    .border_1()
+                    .border_color(p.line)
+                    .p(px(22.))
+                    .rounded(px(20.))
+                    .relative()
+                    .top(px(14. * (1. - self.motion.dialog())))
+                    .opacity(self.motion.dialog())
+                    .bg(self.motion.tint(Area::Collective, p.panel, p))
+                    .child(div().min_h_0().id("form").overflow_y_scroll().child(form))
+                    .child(
+                        button("dismiss", "×", cx, |v, _| v.dismiss())
+                            .absolute()
+                            .right(px(12.))
+                            .top(px(12.))
+                            .size(px(32.))
+                            .px_0()
+                            .text_size(px(21.))
+                            .bg(p.subcard),
+                    ),
             )
     }
 }
-
+pub(super) fn valid_ticket(t: &str) -> Option<QrCommitment> {
+    QrCommitment::from_token(t).ok().filter(|q| {
+        q.purpose == popcorn_pqc::QrPurpose::InviteTicket
+            && q.expires_at_unix > chrono::Utc::now().timestamp() as u64
+    })
+}
 fn daily_hours(raw: &str) -> Option<(u16, u16)> {
     let (start, end) = raw.split_once(['-', '–'])?;
     let minute = |s: &str| {
-        let t = chrono::NaiveTime::parse_from_str(s.trim(), "%H:%M").ok()?;
+        let mut s = s.split_whitespace().collect::<String>().to_lowercase();
+        let twelve = s.ends_with("am") || s.ends_with("pm");
+        if twelve && !s.contains(':') {
+            s.insert_str(s.len() - 2, ":00");
+        }
+        let t =
+            chrono::NaiveTime::parse_from_str(&s, if twelve { "%I:%M%P" } else { "%H:%M" }).ok()?;
         use chrono::Timelike;
         Some((t.hour() * 60 + t.minute()) as u16)
     };
     let pair = (minute(start)?, minute(end)?);
     (pair.0 != pair.1).then_some(pair)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::daily_hours;
+    #[test]
+    fn quiet_hours_validate_daily_ranges() {
+        assert_eq!(daily_hours("23:00–07:00"), Some((1380, 420)));
+        assert_eq!(daily_hours("09:00 - 17:00"), Some((540, 1020)));
+        assert_eq!(daily_hours("10pm-6am"), Some((1320, 360)));
+        assert_eq!(daily_hours("10:00 PM - 6:00 AM"), Some((1320, 360)));
+        assert_eq!(daily_hours("25:00–08:00"), None);
+        assert_eq!(daily_hours("01:00–01:00"), None);
+    }
 }

@@ -19,7 +19,7 @@ fn open(
     gpui_kit::open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
-            window_min_size: Some(size(px(1020.), px(650.))),
+            window_min_size: Some(size(px(900.), px(620.))),
             titlebar: Some(TitlebarOptions {
                 title: Some("Popcorn".into()),
                 ..Default::default()
@@ -65,10 +65,12 @@ fn main() {
                 QuitMode::LastWindowClosed
             });
             let (tx, rx) = client::start();
+            let _ = tx.send(Command::CheckUpdate { silent: true });
             let first = open(cx, tx.clone());
             cx.spawn(async move |cx| {
                 let _tray = tray;
                 let mut current = first.await.ok();
+                let mut update = services::UpdateState::Checking;
                 loop {
                     cx.background_executor()
                         .timer(Duration::from_millis(80))
@@ -88,6 +90,13 @@ fn main() {
                                 });
                                 if !visible {
                                     current = cx.update(|cx| open(cx, tx.clone())).await.ok();
+                                    if let Some((_, view)) = &current {
+                                        cx.update(|cx| {
+                                            view.update(cx, |v, cx| {
+                                                v.restore_update(update.clone(), cx)
+                                            })
+                                        });
+                                    }
                                     let _ = tx.send(Command::Refresh);
                                 }
                             }
@@ -97,6 +106,9 @@ fn main() {
                         }
                     }
                     for event in rx.try_iter() {
+                        if let client::Event::UpdateState(state) = &event {
+                            update = state.clone();
+                        }
                         if let Some((_, view)) = &current {
                             cx.update(|cx| view.update(cx, |v, cx| v.receive(event, cx)));
                         }

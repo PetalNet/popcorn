@@ -104,6 +104,36 @@ pub struct NodeConfig {
     pub activity_monitor: Arc<dyn rt::ActivityMonitor>,
     pub confirm_invite: Option<fn(&MlDsa65PublicKey) -> bool>,
 }
+fn default_node_alias() -> String {
+    let hostname = ["COMPUTERNAME", "HOSTNAME"]
+        .into_iter()
+        .filter_map(|name| std::env::var(name).ok())
+        .find(|name| !name.trim().is_empty())
+        .or_else(|| {
+            let output = std::process::Command::new("hostname").output().ok()?;
+            output
+                .status
+                .success()
+                .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+        })
+        .unwrap_or_default();
+    let name = hostname.trim();
+    let alias: String = name
+        .strip_suffix(".local")
+        .unwrap_or(name)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(36)
+        .collect();
+    if alias.is_empty() {
+        "My Computer".into()
+    } else {
+        alias.trim_end().to_owned()
+    }
+}
+
 impl Default for NodeConfig {
     fn default() -> Self {
         Self {
@@ -111,7 +141,7 @@ impl Default for NodeConfig {
                 .unwrap_or_else(|| PathBuf::from("."))
                 .join("popcorn"),
             loopback_bind: ([127, 0, 0, 1], 7410).into(),
-            node_alias: format!("Node-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]),
+            node_alias: default_node_alias(),
             sharing_profile: SharingProfile::Auto,
             sharing_profile_override: None,
             quiet_hours: Default::default(),

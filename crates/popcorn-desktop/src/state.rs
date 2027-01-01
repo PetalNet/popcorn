@@ -1,5 +1,5 @@
 use serde::Deserialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub enum Page {
@@ -8,15 +8,27 @@ pub enum Page {
     Usage,
     Endpoints,
     Models,
+    Settings,
+}
+impl Page {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Home => "Home",
+            Self::Usage => "Usage",
+            Self::Endpoints => "Connect",
+            Self::Models => "Models",
+            Self::Settings => "Settings",
+        }
+    }
 }
 #[derive(Default, PartialEq, Eq, Copy, Clone)]
 pub enum Sheet {
     #[default]
     None,
-    Settings,
     QrInvite,
     RequestModel,
-    Onboarding,
+    CreateCollective,
+    JoinCollective,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrayCommand {
@@ -29,15 +41,40 @@ pub enum TrayCommand {
 #[derive(Clone)]
 pub enum Command {
     Refresh,
+    RenameNode(String),
+    CompleteOnboarding(bool),
+    SetProfile(String),
+    ClearQuiet,
+    Workdays,
+    JoinCollective(String),
+    RemoveModel(String, String),
+    ImportLocal(String, String),
+    SyncOpenCode,
+    ConnectTool(String),
+    CancelRequest(String),
+    CopyToken,
+    DetectTools,
+    AcceptTarget {
+        id: String,
+        anyway: bool,
+        target: String,
+        model: String,
+        sha256: String,
+    },
     Control(TrayCommand),
     Quota(u32),
     Policy(String, String, String),
-    Update,
+    CheckUpdate {
+        silent: bool,
+    },
+    InstallUpdate(String, String),
+    TestEndpoint(String),
+    Confirm(String, String, bool),
     Catalog(usize, String),
     Install(String, Box<popcorn_core::ModelDescriptor>),
     Propose(String, Box<popcorn_core::ModelDescriptor>),
     Quiet(u16, u16),
-    Invite(String),
+    Invite(String, bool, u64),
     Create(String),
     Accept(String, bool),
     Request(String, String),
@@ -48,7 +85,15 @@ pub struct Device {
     pub name: String,
     pub target: String,
     pub profile: String,
-    pub quiet: String,
+    pub manual_paused: bool,
+    pub quiet_now: bool,
+    pub quiet_schedule: String,
+    pub eligible_any: bool,
+    pub standby_reason: String,
+    pub targets_summary: String,
+    pub vram_gb: f32,
+    pub reserve_gb: f32,
+    pub manual_pause_until_unix: Option<i64>,
     pub paused: bool,
     pub running: Option<Run>,
     pub filtered: Option<bool>,
@@ -73,6 +118,8 @@ pub struct Collective {
     pub name: String,
     #[serde(default)]
     pub summary: String,
+    #[serde(default)]
+    pub pending_redemptions: Vec<String>,
 }
 #[derive(Default, Deserialize)]
 #[serde(default)]
@@ -83,11 +130,39 @@ pub struct Usage {
     pub hours: Option<[[u8; 24]; 7]>,
     pub days: Option<[[f32; 2]; 7]>,
     pub recent: Vec<String>,
+    #[serde(default, deserialize_with = "crate::telemetry::recent_runs")]
+    pub recent_runs: Vec<RecentRun>,
+}
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct RecentRun {
+    pub role: String,
+    pub model_id: String,
+    pub provider_alias: Option<String>,
+    pub consumer_alias: Option<String>,
+    pub ended_at_unix: i64,
+    pub compute_seconds: f32,
 }
 #[derive(Deserialize, Default, Clone)]
 pub struct Binding {
+    #[serde(default)]
+    pub workload_kind: String,
+    #[serde(skip)]
+    pub local: bool,
+    #[serde(skip)]
+    pub display: String,
+    #[serde(skip)]
+    pub state: String,
+    #[serde(skip)]
+    pub tok_s: Option<f64>,
+    #[serde(default)]
+    pub target_label: String,
     pub binding_id: String,
     pub model_id: String,
+    #[serde(default)]
+    pub node_id: String,
+    #[serde(default)]
+    pub model_sha256: String,
     pub node_alias: String,
     #[serde(default)]
     pub target_id: String,
@@ -99,6 +174,10 @@ pub struct Binding {
     pub policy_filtered: bool,
 }
 impl Binding {
+    pub fn is_chat(&self) -> bool {
+        self.workload_kind == "chat_completions"
+            || (self.workload_kind.is_empty() && self.verified.iter().any(|v| v == "chat"))
+    }
     pub fn url(&self) -> String {
         format!("http://127.0.0.1:7410/e/{}/v1", self.binding_id)
     }
@@ -110,6 +189,8 @@ pub fn groups<'a>(bindings: &'a [Binding], query: &str) -> BTreeMap<&'a str, Vec
         if q.is_empty()
             || [
                 &b.model_id,
+                &b.display,
+                &b.target_label,
                 &b.node_alias,
                 &b.target_id,
                 &b.binding_id,
@@ -125,17 +206,24 @@ pub fn groups<'a>(bindings: &'a [Binding], query: &str) -> BTreeMap<&'a str, Vec
 }
 #[derive(Deserialize)]
 pub struct Request {
+    #[serde(default)]
+    pub collective_id: String,
     pub id: String,
     pub model: String,
     pub claims: u32,
     pub desired: u32,
     #[serde(default)]
     pub accepted: bool,
+    #[serde(default)]
+    pub candidates: Vec<popcorn_core::ModelDescriptor>,
+    #[serde(default)]
+    pub already_claimed: bool,
 }
 impl Request {
     pub fn full(&self) -> bool {
-        self.claims >= self.desired
+        self.already_claimed || self.claims >= self.desired
     }
+    #[cfg(test)]
     fn accept(&mut self, anyway: bool) {
         if !self.accepted && (!self.full() || anyway) {
             self.accepted = true;
@@ -143,27 +231,60 @@ impl Request {
         }
     }
 }
-#[derive(Deserialize)]
+#[derive(Default)]
+pub struct InstalledModel {
+    pub sha256: String,
+    pub model_id: String,
+    pub name: String,
+    pub target_id: String,
+    pub target_label: String,
+    pub size_gb: f32,
+    pub quantization: String,
+    pub pinned: bool,
+    pub policy: String,
+}
+impl InstalledModel {
+    pub fn matches(&self, m: &Model) -> bool {
+        self.model_id == m.id || (!self.sha256.is_empty() && self.sha256 == m.sha256)
+    }
+}
+#[derive(Default, Clone)]
 pub struct Model {
+    pub sha256: String,
+    pub size_gb: f32,
+    pub quantization: String,
+    pub context_length: u32,
+    pub workload: String,
+    pub installed: bool,
     pub descriptor: Option<popcorn_core::ModelDescriptor>,
     pub id: String,
     pub per_target: BTreeMap<String, (String, String)>,
     pub catalog: String,
     pub name: String,
     pub fit: String,
-    pub policy: String,
+}
+#[derive(Default)]
+pub struct GpuTarget {
+    pub id: String,
+    pub label: String,
+    pub backend: String,
+    pub vendor: String,
+    pub vram_gb: f32,
+    pub reserve_gb: f32,
 }
 #[derive(Default)]
 pub struct Snapshot {
+    pub onboarding_completed: bool,
+    pub installed: Vec<InstalledModel>,
+    pub has_local_token: bool,
     pub devices: Vec<Device>,
-    pub targets: Vec<(String, String)>,
+    pub targets: Vec<GpuTarget>,
     pub collectives: Vec<Collective>,
     pub usage: Usage,
     pub bindings: Vec<Binding>,
     pub requests: Vec<Request>,
     pub models: Vec<Model>,
     pub autostart: Option<bool>,
-    pub updater: Option<String>,
 }
 #[derive(Default)]
 pub struct State {
@@ -176,15 +297,98 @@ pub struct State {
     pub catalog: usize,
     pub target: usize,
     pub extra: [Vec<Model>; 2],
-    pub update_status: String,
+    pub update: crate::services::UpdateState,
+    pub later: bool,
+    pub confirm_on_redeem: bool,
+    pub invite_generation: u64,
+    pub tests: BTreeMap<String, Option<Result<String, String>>>,
     pub data: Snapshot,
     pub live: bool,
     pub message: String,
     pub qr: Option<String>,
-    pub pairing: bool,
+    pub onboarding_active: bool,
+    pub onboarding_step: usize,
+    pub onboarding_auto_checked: bool,
+    pub onboarding_collective_tab: usize,
+    pub invite_loading: bool,
+    pub searching: bool,
+    pub searched: bool,
+    pub importing: bool,
+    pub removing: Option<(String, String)>,
+    pub renaming: bool,
+    pub storage_open: bool,
+    pub group_busy: bool,
+    pub advance_after_group: bool,
+    pub invite_tab: usize,
+    pub downloading: BTreeSet<(String, String)>,
+    pub harness_status: Vec<(String, bool)>,
+    pub copied_at: Option<std::time::Instant>,
+    pub quiet_custom_open: bool,
     pub collective: usize,
 }
+impl Snapshot {
+    pub fn model_name(&self, id: &str) -> String {
+        let name = self
+            .models
+            .iter()
+            .find(|m| m.id == id)
+            .map(|m| m.name.as_str())
+            .or_else(|| {
+                self.installed
+                    .iter()
+                    .find(|m| m.model_id == id)
+                    .map(|m| m.name.as_str())
+            })
+            .unwrap_or(id);
+        friendly(name, "Shared model")
+    }
+}
 impl State {
+    pub fn model_name(&self, id: &str) -> String {
+        self.data.model_name(id)
+    }
+    pub fn reconcile_downloads(&mut self, next: &Snapshot) {
+        self.downloading.retain(|(target, id)| {
+            !next
+                .installed
+                .iter()
+                .any(|m| &m.model_id == id && &m.target_id == target)
+        })
+    }
+    pub fn target_id(&self) -> &str {
+        self.data.targets.get(self.target).map_or("", |t| &t.id)
+    }
+    pub fn resolve_accept(&self, command: Command) -> Command {
+        let Command::Accept(id, anyway) = command else {
+            return command;
+        };
+        let candidate = self
+            .data
+            .requests
+            .iter()
+            .find(|r| r.id == id)
+            .and_then(|r| r.candidates.first());
+        match (candidate, self.data.targets.get(self.target)) {
+            (Some(m), Some(t)) if !m.sha256.is_empty() => Command::AcceptTarget {
+                id,
+                anyway,
+                target: t.id.clone(),
+                model: m.id.clone(),
+                sha256: m.sha256.clone(),
+            },
+            _ => Command::Accept(id, anyway),
+        }
+    }
+    pub fn check_setup(&mut self, data: &Snapshot) -> bool {
+        if self.onboarding_auto_checked {
+            return false;
+        }
+        self.onboarding_auto_checked = true;
+        self.onboarding_active = !data.onboarding_completed;
+        self.onboarding_step = 0;
+        self.onboarding_active
+    }
+    #[cfg(test)]
     pub fn new() -> Self {
         Self {
             data: sample(),
@@ -204,6 +408,7 @@ impl State {
     pub fn at_cap(&self) -> bool {
         self.node().pinned_gb >= self.node().quota_gb as f32
     }
+    #[cfg(test)]
     pub fn simulate(&mut self, c: &Command) {
         let d = &mut self.data.devices[self.selected];
         match c {
@@ -220,6 +425,7 @@ impl State {
                 }
             }
             Command::Create(name) => self.data.collectives.push(Collective {
+                pending_redemptions: vec![],
                 id: name.clone(),
                 name: name.clone(),
                 summary: "Sample Collective".into(),
@@ -231,6 +437,7 @@ impl State {
         }
     }
 }
+#[cfg(test)]
 fn sample() -> Snapshot {
     let mut data = Snapshot::default();
     for (i, (name, target)) in [
@@ -245,7 +452,7 @@ fn sample() -> Snapshot {
             name: name.into(),
             target: target.into(),
             profile: "Auto".into(),
-            quiet: "23:00 – 07:00".into(),
+            quiet_schedule: "23:00 – 07:00".into(),
             filtered: Some(true),
             quota_gb: 80 - i as u32 * 20,
             pinned_gb: 32.4,
@@ -267,6 +474,7 @@ fn sample() -> Snapshot {
         ("Lab", "18 Members · 27 Nodes"),
     ] {
         data.collectives.push(Collective {
+            pending_redemptions: vec![],
             id: id.into(),
             name: id.into(),
             summary: summary.into(),
@@ -277,6 +485,7 @@ fn sample() -> Snapshot {
         .enumerate()
     {
         data.bindings.push(Binding {
+            workload_kind: "chat_completions".into(),
             binding_id: format!("b_{:03}", i + 1),
             model_id: ["Qwen3 32B", "Gemma 3 12B", "Llama 3.2 3B"][i % 3].into(),
             node_alias: name.into(),
@@ -284,6 +493,7 @@ fn sample() -> Snapshot {
             collective_id: data.collectives[i % 2].name.clone(),
             verified: vec!["Chat".into(), "Tools".into()],
             policy_filtered: i % 2 == 0,
+            ..Default::default()
         });
     }
     data.usage = Usage {
@@ -308,6 +518,7 @@ fn sample() -> Snapshot {
             [4., 2.],
             [3.6, 1.3],
         ]),
+        recent_runs: vec![],
         recent: vec![
             "Qwen3 32B    Family    18 min    Confirmed".into(),
             "Gemma 3 12B    Lab    6 min    Pending".into(),
@@ -330,6 +541,9 @@ fn sample() -> Snapshot {
                 claims: i as u32,
                 desired: 1,
                 accepted: false,
+                candidates: vec![],
+                already_claimed: false,
+                collective_id: String::new(),
             });
         }
         data.models.push(Model {
@@ -339,13 +553,12 @@ fn sample() -> Snapshot {
             catalog: CATALOGS[i.saturating_sub(2)].into(),
             name: name.into(),
             fit: ["Great Fit", "Tight Fit", "Won't Fit"][i % 3].into(),
-            policy: ["Pinned", "Allowed", "Blocked"][i % 3].into(),
+            ..Default::default()
         });
     }
     data
 }
-pub const CATALOGS: [&str; 3] = ["Starter", "Hugging Face", "Custom"];
-
+pub const CATALOGS: [&str; 3] = ["Starter", "Hugging Face", "Local File"];
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -396,4 +609,160 @@ mod tests {
         assert_eq!(one["model 4"][0].binding_id, "b_1499");
         assert!(start.elapsed() < std::time::Duration::from_secs(1));
     }
+}
+
+#[derive(PartialEq, Debug)]
+pub enum Sharing {
+    Serving,
+    Ready,
+    Standby,
+    Quiet,
+    Paused,
+    ManualOff,
+}
+impl Device {
+    pub fn sharing(&self) -> Sharing {
+        if self.running.is_some() {
+            Sharing::Serving
+        } else if self.manual_paused || self.standby_reason == "manual_pause" {
+            Sharing::Paused
+        } else if self.quiet_now || self.standby_reason == "quiet_hours" {
+            Sharing::Quiet
+        } else if self.eligible_any || self.standby_reason == "ready" {
+            Sharing::Ready
+        } else if self.standby_reason == "manual_off" {
+            Sharing::ManualOff
+        } else {
+            Sharing::Standby
+        }
+    }
+}
+pub fn friendly(raw: &str, fallback: &str) -> String {
+    if raw.trim().is_empty()
+        || raw == "—"
+        || raw.strip_prefix("Node-").is_some_and(|suffix| {
+            suffix.len() >= 8 && suffix.bytes().all(|b| b.is_ascii_hexdigit())
+        })
+        || raw
+            .split(|c: char| !c.is_ascii_hexdigit())
+            .any(|part| part.len() >= 12)
+    {
+        fallback.into()
+    } else {
+        raw.replace("policy_filtered", "Filtered by policy")
+    }
+}
+impl Command {
+    pub fn download_id(&self) -> Option<(String, String)> {
+        match self {
+            Self::Install(t, m) => Some((t.clone(), m.id.clone())),
+            Self::AcceptTarget { target, model, .. } => Some((target.clone(), model.clone())),
+            Self::Accept(id, _) => Some((String::new(), id.clone())),
+            _ => None,
+        }
+    }
+}
+
+#[test]
+fn setup_is_checked_only_once_per_session() {
+    let mut s = State::default();
+    let mut data = Snapshot::default();
+    assert!(s.check_setup(&data));
+    s.onboarding_step = 3;
+    assert!(!s.check_setup(&data));
+    assert_eq!(s.onboarding_step, 3);
+    s.onboarding_active = false;
+    assert!(!s.check_setup(&data));
+    assert!(!s.onboarding_active);
+    data.onboarding_completed = true;
+    let mut returning = State::default();
+    assert!(!returning.check_setup(&data));
+    assert!(returning.onboarding_auto_checked && !returning.onboarding_active);
+}
+
+#[test]
+fn sharing_distinguishes_automatic_standby_from_an_owner_pause() {
+    let mut d = Device {
+        paused: true,
+        ..Default::default()
+    };
+    for (reason, expected) in [
+        ("active_use", Sharing::Standby),
+        ("battery", Sharing::Standby),
+        ("gaming", Sharing::Standby),
+        ("manual_off", Sharing::ManualOff),
+        ("ready", Sharing::Ready),
+        ("quiet_hours", Sharing::Quiet),
+        ("manual_pause", Sharing::Paused),
+    ] {
+        d.standby_reason = reason.into();
+        assert_eq!(d.sharing(), expected);
+    }
+    d.running = Some(Run::default());
+    assert_eq!(d.sharing(), Sharing::Serving);
+    assert_eq!(friendly("Node-abcd1234", "This computer"), "This computer");
+    assert_eq!(friendly(&"f".repeat(64), "Member"), "Member");
+}
+
+#[test]
+fn accepting_uses_selected_gpu_and_tracks_the_new_installation() {
+    let model = popcorn_runtime::ModelCatalogManager::bundled().remove(0);
+    let mut s = State::new();
+    s.data.targets = ["a", "b"]
+        .map(|id| GpuTarget {
+            id: id.into(),
+            ..Default::default()
+        })
+        .into();
+    s.target = 1;
+    s.data.requests[0].candidates.push(model.clone());
+    let command = s.resolve_accept(Command::Accept("0".into(), true));
+    assert_eq!(command.download_id(), Some(("b".into(), model.id.clone())));
+    assert!(
+        matches!(command,Command::AcceptTarget{anyway:true,target,sha256,..} if target=="b" && sha256==model.sha256)
+    );
+    let installed = |target: &str| InstalledModel {
+        model_id: model.id.clone(),
+        target_id: target.into(),
+        ..Default::default()
+    };
+    s.data.installed.push(installed("a"));
+    s.downloading.insert(("b".into(), model.id.clone()));
+    let mut next = Snapshot::default();
+    next.installed.push(installed("a"));
+    s.reconcile_downloads(&next);
+    assert!(s.downloading.contains(&("b".into(), model.id.clone())));
+    next.installed.push(installed("b"));
+    s.reconcile_downloads(&next);
+    assert!(s.downloading.is_empty());
+}
+
+#[test]
+fn settings_is_a_page() {
+    let mut state = State::new();
+    state.sheet = Sheet::QrInvite;
+    state.navigate(Page::Settings);
+    assert_eq!(state.page, Page::Settings);
+    assert!(state.sheet == Sheet::None);
+    state.navigate(Page::Home);
+    assert!(state.sheet == Sheet::None);
+}
+
+#[test]
+fn same_model_from_another_catalog() {
+    let installed = InstalledModel {
+        model_id: "starter".into(),
+        sha256: "hash".into(),
+        ..Default::default()
+    };
+    let mut hf = Model {
+        id: "hf".into(),
+        sha256: "hash".into(),
+        ..Default::default()
+    };
+    assert!(installed.matches(&hf));
+    hf.sha256.clear();
+    assert!(!installed.matches(&hf));
+    hf.id = "starter".into();
+    assert!(installed.matches(&hf));
 }

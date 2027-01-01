@@ -290,11 +290,12 @@ async fn api_get(
         ["collectives"] => n.status()?["collectives"].take(),
         ["usage"] => n.usage()?,
         ["models"] | ["requests"] => {
-            let mut v = n.models()?;
             if let Some(query) = q.get("query") {
-                v["models"] = json!(rt::ModelCatalogManager::search_huggingface_gguf(query).await?)
+                let results = rt::ModelCatalogManager::search_huggingface_gguf(query).await?;
+                n.models_with_catalog(&results)?
+            } else {
+                n.models()?
             }
-            v
         }
         ["availability"] => n.availability(
             q.get("horizon_s")
@@ -336,6 +337,14 @@ async fn api_post(
     let n = l.node;
     let parts: Vec<_> = path.split('/').collect();
     let result = match parts.as_slice() {
+        ["control", "node-alias"] => {
+            let alias = n.set_node_alias(field(&v, "node_alias")?)?;
+            json!({"ok":true, "node_alias":alias})
+        }
+        ["control", "onboarding"] => {
+            let completed = n.set_onboarding_completed(field(&v, "completed")?)?;
+            json!({"ok":true, "onboarding_completed":completed})
+        }
         ["control", action] => {
             match *action {
                 "stop-now" => n.stop_now()?,
@@ -346,6 +355,9 @@ async fn api_post(
                 )?)?,
                 "quota" => {
                     n.set_quota(field(&v, "bytes").or_else(|_| field(&v, "quota_bytes"))?)?
+                }
+                "profile" if v["target_id"].is_null() || v["target_id"] == "all" => {
+                    n.set_all_sharing_profiles(field(&v, "profile")?)?
                 }
                 "profile" => {
                     n.set_sharing_profile(field(&v, "target_id")?, field(&v, "profile")?)?
@@ -382,7 +394,10 @@ async fn api_post(
                 n.redeem_invite_ticket(
                     &qr,
                     addr,
-                    v["node_alias"].as_str().unwrap_or(&n.config().node_alias)
+                    v["node_alias"]
+                        .as_str()
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| n.node_alias())
                 )
                 .await?
             )
@@ -488,15 +503,32 @@ async fn api_post(
             )
         }
         ["requests", id, "cancel"] => json!(n.cancel_model_request(RequestId::new(*id)).await?),
-        ["requests", id, "accept"] => json!(
-            n.accept_on_target(
-                RequestId::new(*id),
-                field(&v, "sha256")?,
-                field(&v, "target_id")?,
-                v["install_anyway"] == true
+        ["requests", id, "accept"] => {
+            let id = RequestId::new(*id);
+            let target = match field(&v, "target_id")? {
+                Some(target) => target,
+                None => {
+                    n.targets()
+                        .into_iter()
+                        .find(|t| t.enabled)
+                        .ok_or(Missing)?
+                        .id
+                }
+            };
+            let sha = match field(&v, "sha256")? {
+                Some(sha) => sha,
+                None => {
+                    let group = n.request_group(&id)?;
+                    let request = group.lock().store.model_request(&id)?.ok_or(Missing)?.body;
+                    ensure(request.is_open_at(now()))?;
+                    request.candidates.first().ok_or(Missing)?.sha256.clone()
+                }
+            };
+            json!(
+                n.accept_on_target(id, Some(sha), Some(target), v["install_anyway"] == true)
+                    .await?
             )
-            .await?
-        ),
+        }
         ["bind"] => {
             let addr = n
                 .bind_alias_port(field(&v, "binding_id")?, field(&v, "port")?)
