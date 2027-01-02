@@ -82,7 +82,7 @@ dependencies {
 
 // Keep Cargo output separate from checked-in Java/Kotlin sources.
 val rustLibs = layout.buildDirectory.dir("rustJni")
-android.sourceSets.getByName("main").jniLibs.srcDir(rustLibs)
+android.sourceSets.getByName("main").jniLibs.srcDir(rustLibs.get().asFile)
 val buildRust by tasks.registering(Exec::class) {
     workingDir(rootProject.file("../.."))
     val targets = (findProperty("target-platform")?.toString()
