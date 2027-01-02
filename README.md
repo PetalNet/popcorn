@@ -1,19 +1,49 @@
 # Popcorn
 
-Peer-to-peer local AI inference sharing for invite-only groups. Pool idle GPUs
-with friends or across your own machines, with no cloud, no central server and
-no automatic router.
+**Zero-VPN peer-to-peer GPU sharing with friends that never ruins your gaming
+session.**
 
-**Popcorn is a work in progress.** Expect bugs, rough edges and storage formats
-that change without warning. Desktop releases are not yet Apple-notarized or
-Authenticode-signed.
+Pool idle local GPUs with people you trust — or across your own machines —
+without a cloud account, VPN, port forwarding, or hidden router. Popcorn watches
+your computer locally, steps aside automatically the moment you launch a game or
+enter Quiet Hours, evicts VRAM on demand, and exposes deterministic 1:1
+OpenAI-compatible endpoints built for coding agents.
+
+[Website & Interactive Overview](https://petalnet.github.io/popcorn/) ·
+[Download Latest Release](https://github.com/PetalNet/popcorn/releases/latest) ·
+[CLI Reference](crates/popcorn-cli/README.md) ·
+[Contributing](CONTRIBUTING.md)
+
+![Popcorn desktop app showing Standing by in Auto mode, a connected peer in a Collective, Sharing Mode selector, Quiet Hours, and Quick Pause](docs/assets/popcorn-desktop-home.png)
+
+## Why Popcorn?
+
+- **Never interrupts your game or work.** Automatic fullscreen game detection,
+  weekly **Quiet Hours**, a 15-second graceful drain on wake, and instant
+  **Stop Now** VRAM eviction — all enforced locally on your Node regardless of
+  what any peer asks for.
+- **Zero-VPN peer-to-peer Collectives.** Pair a friend or second machine with a
+  single-use 146-byte QR **Invite Ticket**. Nodes connect directly over
+  [iroh](https://github.com/n0-computer/iroh) QUIC with LAN discovery and relay
+  fallback, authenticated with post-quantum `ML-DSA-65` identities and
+  `X25519MLKEM768` transport key exchange.
+- **Deterministic 1:1 OpenAI endpoints for coding agents.** Every Collective,
+  Node, Compute Target, and model revision gets an immutable loopback URL
+  (`http://127.0.0.1:7410/e/<id>/v1`) verified by capability canaries (chat,
+  streaming, tool calling, JSON schema). No hidden routing or silent model swaps
+  — built for **OpenCode**, **Claude Code**, and **Codex**.
+
+> **Early release:** Popcorn is under active development. Storage formats may
+> evolve between releases, and desktop builds are not yet Apple-notarized or
+> Authenticode-signed.
 
 ## Download
 
 Pick the latest build for your platform from
-[GitHub Releases](https://github.com/PetalNet/popcorn/releases/latest). Every
+[GitHub Releases](https://github.com/PetalNet/popcorn/releases/latest) or the
+[Popcorn download page](https://petalnet.github.io/popcorn/#download). Every
 desktop bundle includes the Popcorn app (`popcorn-desktop`), the background
-Node daemon (`popcorn-node`) and the CLI (`popcorn`).
+Node daemon (`popcorn-node`), and the CLI (`popcorn`).
 
 | Platform | Download | Notes |
 |---|---|---|
@@ -50,14 +80,14 @@ F87F8ABA330DB2A495A524B217A5CDDB1EF7F37B7CE2032C599CD731D0D23872
 
 ## Features
 
-- **Your computer always comes first.** Per-GPU `Auto`, `Dedicated` and
+- **Your computer always comes first.** Per-GPU `Auto`, `Dedicated`, and
   `Manual` sharing profiles, weekly Quiet Hours, fullscreen game detection,
-  15-second graceful drain on wake and instant **Stop Now** VRAM eviction
+  15-second graceful drain on wake, and instant **Stop Now** VRAM eviction
 - **Serverless peer-to-peer Collectives.** Direct QUIC connections over
   [iroh](https://github.com/n0-computer/iroh) with LAN discovery and relay
   fallback, authenticated with post-quantum `ML-DSA-65` identities and
   `X25519MLKEM768` transport key exchange
-- **Explicit 1:1 OpenAI endpoints, never a router.** Every peer, Compute Target
+- **Explicit 1:1 OpenAI endpoints, never a router.** Every peer, Compute Target,
   and model gets an immutable loopback URL (`http://127.0.0.1:7410/e/<id>/v1`)
   verified by capability canaries (chat, streaming, tools, JSON schema)
 - **Built-in AI harness integration.** One-click OpenCode provider sync,
@@ -69,7 +99,7 @@ F87F8ABA330DB2A495A524B217A5CDDB1EF7F37B7CE2032C599CD731D0D23872
   requests
 - **Native GPUI desktop app and Android companion.** Pure-Rust GPU-accelerated
   desktop window and system tray (`gpui-kit`) with in-app updates, plus a
-  Flutter Android companion for remote pause, Stop Now, Quiet Hours and
+  Flutter Android companion for remote pause, Stop Now, Quiet Hours, and
   Collective visibility
 
 Not implemented yet:
@@ -81,7 +111,7 @@ Not implemented yet:
 - Bundled `sd-server` and `whisper-server` runtimes (chat and embeddings via
   `llama-server` work out of the box; image and audio runtimes must be on
   `PATH`)
-- Mobile remote webhook, quota, profile, governance vote and 30d/90d rollup
+- Mobile remote webhook, quota, profile, governance vote, and 30d/90d rollup
   handlers on the desktop Node (see [mobile/README.md](mobile/README.md))
 - Cross-machine model sharding
 
@@ -93,8 +123,8 @@ Not implemented yet:
 2. Walk through onboarding to pick a display name, set your GPU sharing profile
    and disk quota, and either create a Collective or join one with a 146-byte
    Invite Ticket QR.
-3. Install a model from **Models**, then open **Endpoints** to copy an
-   OpenAI-compatible URL or connect **OpenCode**, **Claude Code** or **Codex**
+3. Install a model from **Models**, then open **Connect** to copy an
+   OpenAI-compatible URL or link **OpenCode**, **Claude Code**, or **Codex**
    in one click.
 
 ### CLI and harnesses
@@ -111,14 +141,14 @@ popcorn mcp
 ```
 
 See [crates/popcorn-cli/README.md](crates/popcorn-cli/README.md) for
-non-interactive setup, QR enrollment, Quiet Hours and offline release manifest
+non-interactive setup, QR enrollment, Quiet Hours, and offline release manifest
 signing.
 
 ## Building
 
 Needs Rust `1.100.1` via [rustup](https://rustup.rs/) (pinned in
 [rust-toolchain.toml](rust-toolchain.toml)). For the mobile companion, also
-install Flutter `3.50.1`, JDK 21, `cargo-ndk` and the Android NDK selected by
+install Flutter `3.50.1`, JDK 21, `cargo-ndk`, and the Android NDK selected by
 Flutter.
 
 ```bash
@@ -127,13 +157,18 @@ cargo test --locked --workspace
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for Linux system libraries, packaging
-scripts, mobile builds and the repository layout.
+scripts, mobile builds, and the repository layout.
 
 ## AI use
 
-Most of the code and design documents in this repository were written by AI
-agents (mainly Claude, Codex and Antigravity). Keep that in mind before
-trusting Popcorn with sensitive prompts or untrusted peers.
+Popcorn was built rapidly with AI-assisted development (primarily Claude, Codex,
+and Antigravity). Security-critical transport, signing, and key exchange rely on
+established libraries — [iroh](https://github.com/n0-computer/iroh) for QUIC
+peer networking, [fips204](https://github.com/integritychain/fips204) for
+`ML-DSA-65` signatures, and `aws-lc-rs` for `X25519MLKEM768` TLS — alongside
+automated workspace tests in CI and GitHub build provenance attestations on
+every release. Independent security review, bug reports, and pull requests are
+very welcome.
 
 ## Credits
 
@@ -142,7 +177,7 @@ MIT), [gpui-kit](https://github.com/longbridge/gpui-kit) and GPUI (Apache-2.0),
 [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT),
 [fips204](https://github.com/integritychain/fips204) (MIT / Apache-2.0),
 [flutter_rust_bridge](https://github.com/fzyzcjy/flutter_rust_bridge) (MIT),
-[Public Sans](https://public-sans.digital.gov/) (OFL) and
+[Public Sans](https://public-sans.digital.gov/) (OFL), and
 [JetBrains Mono](https://www.jetbrains.com/lp/mono/) (OFL).
 
 ## License
