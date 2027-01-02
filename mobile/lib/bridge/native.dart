@@ -10,6 +10,49 @@ import 'popcorn_bridge.dart';
 
 const platform = MethodChannel('ai.popcorn/mobile');
 
+void zeroizeBytes(Uint8List bytes) {
+  try {
+    bytes.fillRange(0, bytes.length, 0);
+  } on UnsupportedError {
+    // Platform channel ByteData views are read-only in Flutter.
+  }
+}
+
+class StartupFailure implements Exception {
+  const StartupFailure(this.phase, this.detail);
+  final String phase;
+  final String detail;
+
+  @override
+  String toString() => 'Startup failed during $phase: $detail';
+}
+
+String describeStartupError(Object error) {
+  String raw;
+  if (error is StartupFailure) {
+    return error.detail;
+  } else if (error is PlatformException) {
+    final msg = error.message?.trim();
+    raw = msg == null || msg.isEmpty ? error.code : '${error.code}: $msg';
+  } else if (error is MissingPluginException) {
+    final msg = error.message?.trim();
+    raw = msg == null || msg.isEmpty
+        ? 'MissingPluginException'
+        : 'MissingPluginException: $msg';
+  } else {
+    final firstLine = error.toString().split('\n').first.trim();
+    raw = firstLine.isEmpty ? '${error.runtimeType}' : firstLine;
+  }
+  final sanitized = raw
+      .replaceAll(RegExp(r'/[^\s,;:]+'), '<path>')
+      .replaceAll(RegExp(r'[0-9a-fA-F]{32,}'), '<redacted>')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  return sanitized.length > 180
+      ? '${sanitized.substring(0, 180)}...'
+      : sanitized;
+}
+
 class PlatformKeys implements HardwareKeystore {
   @override
   Future<DelegationHandle> delegationHandle() async => Platform.isIOS
@@ -18,10 +61,29 @@ class PlatformKeys implements HardwareKeystore {
 
   Future<void> initialize() async {
     final handle = await delegationHandle();
-    final path = await platform.invokeMethod<String>('directory');
-    final secret = await platform.invokeMethod<Uint8List>('delegation');
-    if (secret == null || path == null) {
-      throw StateError('Hardware keystore unavailable');
+    final String? path;
+    try {
+      path = await platform.invokeMethod<String>('directory');
+    } catch (e) {
+      throw StartupFailure('storage directory', describeStartupError(e));
+    }
+    if (path == null || path.isEmpty) {
+      throw const StartupFailure(
+        'storage directory',
+        'App storage directory unavailable',
+      );
+    }
+    final Uint8List? secret;
+    try {
+      secret = await platform.invokeMethod<Uint8List>('delegation');
+    } catch (e) {
+      throw StartupFailure('hardware keystore', describeStartupError(e));
+    }
+    if (secret == null || secret.length != 32) {
+      throw const StartupFailure(
+        'hardware keystore',
+        'Hardware keystore returned invalid secret',
+      );
     }
     try {
       await rust.initializeSession(
@@ -29,31 +91,43 @@ class PlatformKeys implements HardwareKeystore {
         storageDir: path,
         hardwareSecret: secret,
       );
+    } catch (e) {
+      throw StartupFailure('network session', describeStartupError(e));
     } finally {
-      secret.fillRange(0, secret.length, 0);
+      zeroizeBytes(secret);
     }
   }
 }
 
 Future<PopcornRustBridge> startup() async {
-  try {
-    await RustLib.init(
-      externalLibrary: Platform.isIOS
-          ? ExternalLibrary.process(iKnowHowToUseIt: true)
-          : null,
-    );
-  } on ArgumentError {
-    if (Platform.environment.containsKey('FLUTTER_TEST')) {
-      return InMemoryPopcornBridge();
+  if (!RustLib.instance.initialized) {
+    try {
+      await RustLib.init(
+        externalLibrary: Platform.isIOS
+            ? ExternalLibrary.process(iKnowHowToUseIt: true)
+            : null,
+      );
+    } on ArgumentError catch (e) {
+      if (Platform.environment.containsKey('FLUTTER_TEST')) {
+        return InMemoryPopcornBridge();
+      }
+      throw StartupFailure('native library', describeStartupError(e));
+    } catch (e) {
+      throw StartupFailure('native library', describeStartupError(e));
     }
-    rethrow;
   }
   final keys = PlatformKeys();
-  return LiveFfiPopcornBridge.connect(
-    initialize: keys.initialize,
-    bindings: NativeApi.new,
-    keys: keys,
-  );
+  try {
+    return await LiveFfiPopcornBridge.connect(
+      initialize: keys.initialize,
+      bindings: NativeApi.new,
+      keys: keys,
+    );
+  } on StartupFailure {
+    rethrow;
+  } catch (e) {
+    throw StartupFailure('initial snapshot', describeStartupError(e));
+  }
 }
 
 class NativeApi implements MobileFfiApi, NativeSync {
@@ -96,7 +170,7 @@ class NativeApi implements MobileFfiApi, NativeSync {
       await rust.redeemInviteTicket(qrPayload: token, peerAddr: '');
       await rust.completeInviteAdmission(biometricProofToken: proof);
     } finally {
-      proof.fillRange(0, proof.length, 0);
+      zeroizeBytes(proof);
     }
   }
 
@@ -154,7 +228,7 @@ class NativeApi implements MobileFfiApi, NativeSync {
         ticket: result.ticket,
       );
     } finally {
-      proof.fillRange(0, proof.length, 0);
+      zeroizeBytes(proof);
     }
   }
 

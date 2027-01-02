@@ -27,7 +27,7 @@ pub async fn bind_pqc_endpoint(cfg: PqcEndpointConfig) -> NetResult<Endpoint> {
         .max_concurrent_uni_streams(0u32.into())
         .datagram_receive_buffer_size(None)
         .build();
-    let mut builder = if matches!(cfg.relay_mode, RelayMode::Disabled) {
+    let builder = if matches!(cfg.relay_mode, RelayMode::Disabled) {
         Endpoint::builder(presets::Minimal).portmapper_config(PortmapperConfig::Disabled)
     } else {
         Endpoint::builder(presets::N0)
@@ -38,14 +38,30 @@ pub async fn bind_pqc_endpoint(cfg: PqcEndpointConfig) -> NetResult<Endpoint> {
     .transport_config(transport)
     .max_tls_tickets(0)
     .keylog(false);
-    if cfg.enable_mdns_lan {
-        builder = builder.address_lookup(MdnsAddressLookup::builder());
-    }
-    builder
+    let endpoint = builder
         .relay_mode(cfg.relay_mode)
         .bind()
         .await
-        .map_err(|_| NetError::Transport)
+        .map_err(|err| {
+            tracing::error!(?err, "failed to bind PQC iroh endpoint");
+            NetError::Transport
+        })?;
+    if cfg.enable_mdns_lan {
+        match MdnsAddressLookup::builder().build(endpoint.id()) {
+            Ok(mdns) => {
+                if let Ok(lookup) = endpoint.address_lookup() {
+                    lookup.add(mdns);
+                }
+            }
+            Err(err) => {
+                tracing::warn!(
+                    ?err,
+                    "mDNS LAN discovery unavailable; continuing without mDNS"
+                );
+            }
+        }
+    }
+    Ok(endpoint)
 }
 
 pub fn verify_pqc_handshake(conn: &Connection, expected_alpn: &[u8]) -> NetResult<()> {

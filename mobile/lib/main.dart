@@ -12,14 +12,98 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
     runApp(PopcornApp(bridge: await startup()));
-  } catch (_) {
-    runApp(
-      const MaterialApp(
-        home: Scaffold(
-          body: SafeArea(
-            child: Center(
-              child: Text(
-                'Popcorn could not start. Check the native library and hardware keystore.',
+  } catch (error) {
+    final failure = error is StartupFailure
+        ? error
+        : StartupFailure('startup', describeStartupError(error));
+    runApp(StartupErrorApp(failure: failure, retry: startup));
+  }
+}
+
+class StartupErrorApp extends StatefulWidget {
+  const StartupErrorApp({
+    super.key,
+    required this.failure,
+    required this.retry,
+  });
+  final StartupFailure failure;
+  final Future<PopcornRustBridge> Function() retry;
+
+  @override
+  State<StartupErrorApp> createState() => _StartupErrorAppState();
+}
+
+class _StartupErrorAppState extends State<StartupErrorApp> {
+  late StartupFailure _failure = widget.failure;
+  PopcornRustBridge? _bridge;
+  bool _retrying = false;
+
+  Future<void> _onRetry() async {
+    if (_retrying) return;
+    setState(() => _retrying = true);
+    try {
+      final bridge = await widget.retry();
+      if (!mounted) return;
+      setState(() {
+        _bridge = bridge;
+        _retrying = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _failure = error is StartupFailure
+            ? error
+            : StartupFailure('startup', describeStartupError(error));
+        _retrying = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bridge = _bridge;
+    if (bridge != null) {
+      return PopcornApp(bridge: bridge);
+    }
+    return MaterialApp(
+      title: 'Popcorn',
+      debugShowCheckedModeBanner: false,
+      theme: popcornTheme(false),
+      darkTheme: popcornTheme(true),
+      home: Scaffold(
+        body: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 12,
+                  children: [
+                    const Text(
+                      'Popcorn could not start.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Text(
+                      'Phase: ${_failure.phase}\n${_failure.detail}',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontFamily: 'JetBrains Mono',
+                        fontSize: 12,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    FilledButton(
+                      onPressed: _retrying ? null : _onRetry,
+                      child: Text(_retrying ? 'Retrying...' : 'Retry'),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

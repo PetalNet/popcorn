@@ -229,7 +229,7 @@ impl MobileSessionManager {
         let seed: [u8; 32] = secret
             .try_into()
             .map_err(|_| anyhow::anyhow!("Invalid hardware secret"))?;
-        fs::create_dir_all(&dir)?;
+        fs::create_dir_all(&dir).context("create session storage directory")?;
         let path = dir.join("session.cbor");
         let endpoint = net::bind_pqc_endpoint(net::PqcEndpointConfig {
             secret_key: iroh::SecretKey::from_bytes(&derive(&seed, b"endpoint")),
@@ -237,7 +237,8 @@ impl MobileSessionManager {
             enable_mdns_lan: true,
             alpns: vec![],
         })
-        .await?;
+        .await
+        .context("bind PQC network endpoint")?;
         let mut manager = Self {
             alias,
             path,
