@@ -11,7 +11,7 @@ if [[ $(uname -s) == Darwin ]]; then
     plutil -lint macos/*.plist
 fi
 if command -v pwsh >/dev/null; then
-    for ps in windows/build-msi.ps1 windows/build-zip.ps1; do
+    for ps in windows/*.ps1 ../crates/popcorn-desktop/src/install.ps1; do
         pwsh -NoProfile -NonInteractive -Command "
             \$errors = \$null
             \$null = [System.Management.Automation.Language.Parser]::ParseFile(
@@ -71,6 +71,19 @@ check({e.get("Id") for e in package.findall(".//File", ns)} == {"DesktopExe","No
 run = package.find(".//RegistryValue[@Name='PopcornNode']", ns)
 check(run.get("Root") == "HKCU" and run.get("Value") == '"[#NodeExe]"'
       and run.get("Key") == r"Software\Microsoft\Windows\CurrentVersion\Run", "Run key")
+check(package.get("UpgradeCode") == "05C50376-C470-4BAD-AD27-79896E7E364B"
+      and package.get("Manufacturer") == "PetalNet", "MSI identity")
+check(package.find("{http://wixtoolset.org/schemas/v4/wxs/ui}WixUI") is not None
+      and {e.get("Id") for e in package.findall("WixVariable", ns)} >=
+      {"WixUIBannerBmp", "WixUIDialogBmp", "WixUILicenseRtf"}, "MSI wizard")
+check({e.get("Directory") for e in package.findall(".//Shortcut", ns)} ==
+      {"ProgramMenuFolder", "DesktopFolder"} and all(
+          e.find("ShortcutProperty[@Key='System.AppUserModel.ID']", ns).get("Value") == "PetalNet.Popcorn"
+          for e in package.findall(".//Shortcut", ns)), "MSI shell identity")
+check(package.find(".//Environment[@Name='PATH']", ns).get("System") == "no", "User PATH")
+check({e.get("Path") for e in package.findall("{http://wixtoolset.org/schemas/v4/wxs/util}RestartResource")} >=
+      {"[INSTALLFOLDER]" + exe + ".exe" for exe in ("popcorn-desktop", "popcorn-node", "llama-server")},
+      "Restart Manager resources")
 unit = config("linux/popcorn-node.service")
 for section, key in [("Unit","PartOf"), ("Unit","After"), ("Install","WantedBy")]:
     check("graphical-session.target" in unit[section][key].split(), key)

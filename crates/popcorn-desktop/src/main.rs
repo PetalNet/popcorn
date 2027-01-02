@@ -257,7 +257,20 @@ fn install_panic_hook() {
     }));
 }
 
+#[cfg(windows)]
+fn set_shell_identity() {
+    #[link(name = "shell32")]
+    unsafe extern "system" {
+        fn SetCurrentProcessExplicitAppUserModelID(id: *const u16) -> i32;
+    }
+    let id: Vec<_> = "PetalNet.Popcorn\0".encode_utf16().collect();
+    // SAFETY: the UTF-16 string is terminated and live for this synchronous call.
+    unsafe { SetCurrentProcessExplicitAppUserModelID(id.as_ptr()) };
+}
+
 fn main() {
+    #[cfg(windows)]
+    set_shell_identity();
     install_panic_hook();
     #[cfg(target_os = "windows")]
     let instance = match instance::Guard::acquire() {

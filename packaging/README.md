@@ -87,10 +87,12 @@ path in the plist. Allow local network discovery when prompted.
 ## Windows x64
 
 Use PowerShell, the MSVC C++ build tools and Windows SDK, Rust's
-`x86_64-pc-windows-msvc` target and WiX Toolset **v4** (`wix.exe` on PATH).
+`x86_64-pc-windows-msvc` target and WiX Toolset **v5** (`wix.exe` on PATH).
 
 ```powershell
 rustup target add x86_64-pc-windows-msvc
+dotnet tool install --global wix --version 5.0.2
+wix extension add -g WixToolset.UI.wixext/5.0.2 WixToolset.Util.wixext/5.0.2
 ./packaging/windows/build-zip.ps1 -Version 0.1.11
 ./packaging/windows/build-msi.ps1 -Version 0.1.11
 msiexec.exe /i "packaging\dist\Popcorn-0.1.11-x64.msi"
@@ -101,8 +103,10 @@ Start Menu shortcut. The quoted `PopcornNode` value in
 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` launches the Node at the
 next interactive logon. Session 0 services cannot observe the owner's desktop
 through `GetLastInputInfo` and `SHQueryUserNotificationState`. Inspect the Run
-value and the Node's session ID after login. Quit the processes before upgrade
-or removal via Installed apps. Keep the UpgradeCode stable and increase the
+value and the Node's session ID after login. The wizard offers a desktop shortcut and user PATH integration.
+Open a new terminal to pick up PATH changes. Finish launches Popcorn unless
+unchecked. Passive updates relaunch through the updater. Restart Manager
+coordinates file use on upgrade and removal. Keep the UpgradeCode stable and increase the
 three-part MSI version. Apply any Authenticode signing before generating digests.
 
 ## Debian and AppImage

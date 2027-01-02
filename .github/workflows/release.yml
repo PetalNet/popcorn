@@ -174,6 +174,7 @@ jobs:
       - name: Package portable ZIP and per-user MSI
         shell: pwsh
         env:
+          POPCORN_SIGNING_THUMBPRINT: ${{ vars.POPCORN_SIGNING_THUMBPRINT }}
           BIN_DIR: ${{ github.workspace }}\target\x86_64-pc-windows-msvc\release
           LLAMA_DIR: ${{ runner.temp }}\llama
         run: |
@@ -182,8 +183,10 @@ jobs:
             $info = (Get-Item "$env:BIN_DIR\$exe.exe").VersionInfo
             if ($info.FileVersion -ne $ver -or $info.ProductVersion -ne $ver) { throw "Invalid version metadata for $exe" }
           }
+          ./packaging/windows/sign.ps1 -Files @("$env:BIN_DIR\popcorn-desktop.exe", "$env:BIN_DIR\popcorn-node.exe", "$env:BIN_DIR\popcorn.exe")
           ./packaging/windows/build-zip.ps1 -Version $ver
           ./packaging/windows/build-msi.ps1 -Version $ver
+          ./packaging/windows/sign.ps1 -Files "packaging/dist/Popcorn-$ver-x64.msi"
           $out = Join-Path $env:RUNNER_TEMP 'out'
           New-Item -ItemType Directory -Force -Path $out | Out-Null
           Copy-Item -LiteralPath "packaging\dist\Popcorn-$ver-windows-x64.zip" -Destination (Join-Path $out 'Popcorn-windows-x64.zip') -Force

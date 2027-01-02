@@ -45,3 +45,25 @@ if ((Test-Path $link) -or (Test-Path "$root\popcorn.exe") -or
     (Get-ItemProperty $run -Name PopcornNode -ErrorAction SilentlyContinue) -or
     ([Environment]::GetEnvironmentVariable('Path','User') -like "*$root*") -or
     (Get-Content "$data\sentinel") -ne 'keep') { throw 'Uninstall left integration or removed user data' }
+
+# Run the embedded updater under Windows PowerShell 5.1 with both ZIP layouts.
+# The stand-in executables print usage and exit when launched without arguments.
+$portable = Join-Path $env:RUNNER_TEMP 'portable copy'
+Copy-Item -Recurse $env:BIN_DIR $portable
+foreach ($layout in 'legacy','current','incomplete') {
+    $work = Join-Path $env:TEMP "popcorn-update\$PID-$([DateTime]::UtcNow.Ticks)"
+    New-Item -ItemType Directory -Path $work -Force | Out-Null
+    Copy-Item 'crates\popcorn-desktop\src\install.ps1' $work
+    if ($layout -eq 'current') { Copy-Item "$PSScriptRoot\uninstall.ps1" $env:BIN_DIR }
+    if ($layout -eq 'incomplete') { Remove-Item "$env:BIN_DIR\popcorn-node.exe" }
+    [IO.Compression.ZipFile]::CreateFromDirectory($env:BIN_DIR, "$work\update.zip")
+    & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$work\install.ps1" "$work\update.zip" $portable
+    if ($layout -eq 'incomplete') {
+        if (!$LASTEXITCODE -or (Get-Content "$data\update-error.log" -Raw) -notmatch 'popcorn-node\.exe') {
+            throw 'Missing executable was not diagnosed'
+        }
+        $global:LASTEXITCODE = 0
+    } elseif ($LASTEXITCODE -or ((Test-Path "$portable\uninstall.ps1") -ne ($layout -eq 'current'))) {
+        throw "Failed $layout update"
+    }
+}
