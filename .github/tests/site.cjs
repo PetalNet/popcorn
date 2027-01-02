@@ -43,15 +43,29 @@ function contrast(el) {
       const errors = [];
       page.on("pageerror", e => errors.push(e.message));
       await page.addInitScript(platform => {
+        Object.defineProperty(navigator, "clipboard", { value: {
+          writeText: async text => { window.copied = text; },
+        } });
         Object.defineProperty(navigator, "platform", { value: platform });
         Object.defineProperty(navigator, "userAgentData", { value: undefined });
       }, platform);
       await page.goto(process.env.SITE_URL || pathToFileURL("site/index.html").href);
       await page.evaluate(() => document.fonts.ready);
       const target = await page.locator(".hero .btn-primary").getAttribute("href");
-      assert.equal(target, { Android: "#download-android", Win32: "#download-windows",
+      assert.equal(target, { Android: "#download", Win32: "#download-windows",
         iPhone: "#download", MacIntel: "#download-macos" }[platform]);
       assert.equal(await page.locator(target).count(), 1);
+      if (mobile) {
+        assert.match(await page.locator(".hero .btn-primary").innerText(), /computer/i);
+        assert.equal(await page.locator(".is-recommended").count(), 0);
+        await page.locator(".copy-desktop").click();
+        assert.equal(await page.evaluate(() => window.copied), "https://petalnet.github.io/popcorn/#download");
+      }
+      assert.deepEqual(await page.locator(".dl-grid .dl-card").evaluateAll(
+        cards => cards.map(c => c.dataset.os)), ["macos", "windows", "linux"]);
+      assert.equal(await page.locator('#android a[href$=".apk"]').count(), 1);
+      assert(await page.locator("#android").evaluate(card =>
+        card.getBoundingClientRect().top >= document.querySelector(".dl-grid").getBoundingClientRect().bottom));
       assert(await page.locator(".hero-art").evaluate(img => img.naturalWidth > 0));
       for (const width of widths) {
         await page.setViewportSize({ width, height: 850 });
@@ -62,7 +76,7 @@ function contrast(el) {
             await skip.focus();
             assert(await skip.evaluate(contrast) >= 4.5, theme + " skip link contrast");
           }
-          for (const scenario of ["sharing", "gaming", "stop", "quiet"]) {
+          for (const scenario of ["sharing", "wake", "gaming", "stop", "quiet"]) {
             const button = page.locator('[data-scenario="' + scenario + '"]');
             await button.click();
             assert.equal(await button.getAttribute("aria-pressed"), "true");
@@ -89,7 +103,7 @@ function contrast(el) {
       }
       assert.deepEqual(errors, []);
       await page.close();
-      console.log(platform, widths, "passed both themes and all four scenarios");
+      console.log(platform, widths, "passed both themes and all five scenarios");
     }
   } finally {
     await browser.close();

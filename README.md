@@ -1,13 +1,10 @@
 # Popcorn
 
-**Zero-VPN peer-to-peer GPU sharing with friends that never ruins your gaming
-session.**
+**Share your idle GPU with friends.**
 
-Pool idle local GPUs with people you trust — or across your own machines —
-without a cloud account, VPN, port forwarding, or hidden router. Popcorn watches
-your computer locally, steps aside automatically the moment you launch a game or
-enter Quiet Hours, evicts VRAM on demand, and exposes deterministic 1:1
-OpenAI-compatible endpoints built for coding agents.
+Run AI models on a friend’s computer or use your own desktop from a laptop.
+In Auto mode, Popcorn shares spare capacity while you’re away and pauses when
+you get back to work. You don’t need a cloud account, VPN or port forwarding.
 
 [Website & Interactive Overview](https://petalnet.github.io/popcorn/) ·
 [Download Latest Release](https://github.com/PetalNet/popcorn/releases/latest) ·
@@ -18,10 +15,10 @@ OpenAI-compatible endpoints built for coding agents.
 
 ## Why Popcorn?
 
-- **Never interrupts your game or work.** Automatic fullscreen game detection,
-  weekly **Quiet Hours**, a 15-second graceful drain on wake, and instant
-  **Stop Now** VRAM eviction — all enforced locally on your Node regardless of
-  what any peer asks for.
+- **You decide when to share.** Schedule weekly **Quiet Hours** or use
+  **Stop Now** to free GPU memory immediately. When you resume typing in
+  Auto mode, a chat request gets up to 15 seconds to finish. If Popcorn
+  detects a fullscreen game, it unloads the model immediately.
 - **Zero-VPN peer-to-peer Collectives.** Pair a friend or second machine with a
   single-use 146-byte QR **Invite Ticket**. Nodes connect directly over
   [iroh](https://github.com/n0-computer/iroh) QUIC with LAN discovery and relay
@@ -131,6 +128,10 @@ Not implemented yet:
 3. Install a model from **Models**, then open **Connect** to copy an
    OpenAI-compatible URL or link **OpenCode**, **Claude Code**, or **Codex**
    in one click.
+4. Optionally scan the **Phone** setup code with your camera to install the
+   [Android companion](https://petalnet.github.io/popcorn/#android). Choose
+   **Pair a phone** and scan the new code inside the app, or **Skip** and
+   pair later in **Settings**.
 
 ### CLI and harnesses
 

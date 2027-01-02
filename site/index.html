@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Popcorn | Share your idle GPU with friends</title>
-  <meta name="description" content="Run AI models on a friend’s idle GPU. Popcorn frees the GPU when a game starts. No VPN or cloud account required.">
+  <meta name="description" content="Run AI models on a friend’s idle GPU. Share yours while you’re away. No VPN or cloud account required.">
   <link rel="canonical" href="https://petalnet.github.io/popcorn/">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Popcorn | Share your idle GPU with friends">
-  <meta property="og:description" content="Run local AI together. Get your GPU back when you play.">
+  <meta property="og:description" content="Run AI models on each other’s computers while they’re idle.">
   <meta property="og:url" content="https://petalnet.github.io/popcorn/">
   <meta property="og:image" content="https://petalnet.github.io/popcorn/assets/share-card.png">
   <meta property="og:image:width" content="1200">
@@ -78,22 +78,22 @@
         <div>
           <span class="eyebrow">Open source · Peer-to-peer AI</span>
           <h1>Share your idle GPU <em>with friends.</em></h1>
-          <p class="hero-lead">Run AI models on each other’s computers without a VPN or cloud account. When Popcorn detects a fullscreen game, it frees your GPU for you.</p>
+          <p class="hero-lead">Let friends run AI models on your computer while you’re away. In Auto mode, Popcorn pauses sharing when you get back to work.</p>
           <div class="hero-actions">
-            <a class="btn btn-primary" href="#download">Download Popcorn ↓</a>
+            <a class="btn btn-primary" href="#download">Install on your computer ↓</a>
             <a class="btn btn-secondary" href="#how-it-works">Try the demo</a>
           </div>
           <p class="hero-note"><a href="#download">All platforms</a> · <a href="https://github.com/PetalNet/popcorn">Source on GitHub</a> · Apache 2.0</p>
         </div>
-        <img class="hero-art" src="assets/sharing.svg" width="540" height="404" alt="A laptop sharing a gaming PC’s GPU over a peer connection.">
+        <img class="hero-art" src="assets/sharing.svg" width="540" height="404" alt="A laptop sharing a desktop PC’s GPU over a peer connection.">
       </div>
     </section>
 
     <section id="how-it-works" class="section" aria-labelledby="how-heading">
       <div class="container">
         <div class="section-head">
-          <h2 id="how-heading">What happens when you start a game?</h2>
-          <p>Try the demo. Your gaming PC is running a coding model for a friend’s laptop. Switch scenarios to see how much GPU memory Popcorn uses.</p>
+          <h2 id="how-heading">What happens when you come back?</h2>
+          <p>Your idle computer is running a coding model for a friend. Try typing again, setting quiet hours or starting a game to see how sharing changes.</p>
         </div>
 
         <div id="diagram-shell" class="diagram-shell" data-flow="active" data-offscreen="false">
@@ -102,9 +102,9 @@
               <span>Idle &amp; sharing</span>
               <small>Auto mode active</small>
             </button>
-            <button class="mode-btn" type="button" data-scenario="gaming" aria-pressed="false">
-              <span>Start a game</span>
-              <small>Fullscreen eviction</small>
+            <button class="mode-btn" type="button" data-scenario="wake" aria-pressed="false">
+              <span>Back to work</span>
+              <small>Resume typing</small>
             </button>
             <button class="mode-btn" type="button" data-scenario="stop" aria-pressed="false">
               <span>Stop Now</span>
@@ -114,13 +114,17 @@
               <span>Quiet Hours</span>
               <small>Weekly schedule</small>
             </button>
+            <button class="mode-btn" type="button" data-scenario="gaming" aria-pressed="false">
+              <span>Start a game</span>
+              <small>Free GPU now</small>
+            </button>
           </div>
           <div class="diagram-grid">
             <!-- Host Node -->
             <div class="node-card">
               <div class="node-top">
                 <div>
-                  <div class="node-name">gaming-rig</div>
+                  <div class="node-name">home-pc</div>
                   <div class="node-sub">Host Node · RTX 4090 (24 GB)</div>
                 </div>
                 <span id="host-badge" class="pill pill-ok">Auto · Sharing</span>
@@ -174,7 +178,7 @@ X25519MLKEM768 + ML-DSA-65</div>
               <div class="endpoint-box">
                 <div class="endpoint-url">http://127.0.0.1:7410/e/a7f2/v1</div>
                 <div id="endpoint-resp" class="endpoint-resp">200 OK · text/event-stream
-1:1 binding -&gt; gaming-rig / RTX 4090</div>
+1:1 binding -&gt; home-pc / RTX 4090</div>
               </div>
 
               <div class="canary-row" aria-label="Verified capability canaries">
@@ -230,8 +234,7 @@ X25519MLKEM768 + ML-DSA-65</div>
             <h3>You decide when to share</h3>
             <p>
               Every Compute Target runs under <strong>Auto</strong>, <strong>Dedicated</strong>, or
-              <strong>Manual</strong> rules enforced locally on your Node. Fullscreen game detection,
-              Quiet Hours, 15-second wake drain, and instant <strong>Stop Now</strong> never wait on a peer.
+              <strong>Manual</strong> rules enforced locally on your Node. Set Quiet Hours on a schedule or use <strong>Stop Now</strong> to free your GPU immediately.
             </p>
           </article>
 
@@ -268,10 +271,9 @@ X25519MLKEM768 + ML-DSA-65</div>
     <section id="download" class="section" aria-labelledby="download-heading">
       <div class="container">
         <div class="section-head">
-          <h2 id="download-heading">Download Popcorn</h2>
+          <h2 id="download-heading">Install Popcorn on your computer</h2>
           <p>
-            Every desktop bundle includes the Popcorn desktop app (<code>popcorn-desktop</code>), the
-            background Node daemon (<code>popcorn-node</code>), and the CLI (<code>popcorn</code>). For a custom CUDA or ROCm build, set <code>POPCORN_LLAMA_SERVER</code> to your server binary.
+            Choose the system your computer runs. Each installer includes the desktop app, background service and command-line tools.
           </p>
         </div>
 
@@ -342,45 +344,6 @@ X25519MLKEM768 + ML-DSA-65</div>
               graphical-session user service automatically.
             </p>
           </div>
-
-          <div class="dl-card" data-os="android">
-            <div class="dl-header">
-              <h3>Android Companion</h3>
-              <span class="pill pill-neutral os-tag">F-Droid / APK</span>
-            </div>
-            <div class="fdroid-row">
-              <img
-                class="fdroid-qr"
-                src="https://fdroid.petalcat.dev/repo/index.png"
-                alt="QR code for the PetalNet F-Droid repository"
-                width="84"
-                height="84"
-                loading="lazy"
-              >
-              <div class="dl-list">
-                <a class="dl-link" href="https://fdroid.link/#https://fdroid.petalcat.dev/repo?fingerprint=F87F8ABA330DB2A495A524B217A5CDDB1EF7F37B7CE2032C599CD731D0D23872">
-                  <span>Add F-Droid Repo</span>
-                  <span>Auto-updates →</span>
-                </a>
-                <a class="dl-link" href="https://github.com/PetalNet/popcorn/releases/latest/download/Popcorn-android-arm64.apk">
-                  <span>Direct APK (arm64)</span>
-                  <span>.apk ↓</span>
-                </a>
-              </div>
-            </div>
-            <div class="fp-row">
-              <code title="F-Droid repository SHA-256 fingerprint">F87F8ABA330DB2A495A524B217A5CDDB1EF7F37B7CE2032C599CD731D0D23872</code>
-              <button
-                id="copy-fp"
-                class="copy-btn"
-                type="button"
-                data-copy="F87F8ABA330DB2A495A524B217A5CDDB1EF7F37B7CE2032C599CD731D0D23872"
-              >Copy</button>
-            </div>
-            <p class="dl-note">
-              On your computer, open Settings → Pair a phone. Scan the code in the Android app and approve on desktop to control sharing remotely.
-            </p>
-          </div>
         </div>
 
         <div class="verify-box">
@@ -388,6 +351,47 @@ X25519MLKEM768 + ML-DSA-65</div>
           <a href="https://github.com/PetalNet/popcorn/releases/latest/download/SHA256SUMS.txt">SHA256SUMS.txt</a>
           alongside GitHub build provenance attestations. Desktop builds are not yet Apple-notarized or
           Authenticode-signed. On macOS, move Popcorn to Applications. If macOS blocks it, review the app in System Settings → Privacy &amp; Security.
+          For custom CUDA or ROCm builds, set <code>POPCORN_LLAMA_SERVER</code> to your server binary.
+        </div>
+
+        <div id="android" class="dl-card" data-os="android">
+          <div class="dl-header">
+            <h3>Optional Android companion</h3>
+            <span class="pill pill-neutral os-tag">F-Droid / APK</span>
+          </div>
+          <p class="dl-note">Pause sharing from your phone. Models run on your computer.</p>
+          <div class="fdroid-row">
+            <img
+              class="fdroid-qr"
+              src="https://fdroid.petalcat.dev/repo/index.png"
+              alt="QR code for the PetalNet F-Droid repository"
+              width="84"
+              height="84"
+              loading="lazy"
+            >
+            <div class="dl-list">
+              <a class="dl-link" href="https://fdroid.link/#https://fdroid.petalcat.dev/repo?fingerprint=F87F8ABA330DB2A495A524B217A5CDDB1EF7F37B7CE2032C599CD731D0D23872">
+                <span>Add F-Droid Repo</span>
+                <span>Auto-updates →</span>
+              </a>
+              <a class="dl-link" href="https://github.com/PetalNet/popcorn/releases/latest/download/Popcorn-android-arm64.apk">
+                <span>Direct APK (arm64)</span>
+                <span>.apk ↓</span>
+              </a>
+            </div>
+          </div>
+          <div class="fp-row">
+            <code title="F-Droid repository SHA-256 fingerprint">F87F8ABA330DB2A495A524B217A5CDDB1EF7F37B7CE2032C599CD731D0D23872</code>
+            <button
+              id="copy-fp"
+              class="copy-btn"
+              type="button"
+              data-copy="F87F8ABA330DB2A495A524B217A5CDDB1EF7F37B7CE2032C599CD731D0D23872"
+            >Copy</button>
+          </div>
+          <p class="dl-note">
+            On your computer, open Settings → Pair a phone. Scan the code in the Android app and approve on desktop to control sharing remotely.
+          </p>
         </div>
       </div>
     </section>

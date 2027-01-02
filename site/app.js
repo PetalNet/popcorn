@@ -14,9 +14,27 @@
       linkBadge: "iroh QUIC · direct",
       linkMeta: "146-byte QR Invite\nX25519MLKEM768 + ML-DSA-65",
       peerBadge: { text: "Streaming · 48 tok/s", cls: "pill-ok" },
-      endpointResp: "200 OK · text/event-stream\n1:1 binding -> gaming-rig / RTX 4090",
+      endpointResp: "200 OK · text/event-stream\n1:1 binding -> home-pc / RTX 4090",
       readout:
         "Your friend’s editor sends requests to the model on your idle PC over an encrypted connection.",
+    },
+    wake: {
+      hostBadge: { text: "Auto · Back at desk", cls: "pill-neutral" },
+      vramText: "0.0 / 24.0 GB",
+      vramScale: 0,
+      vramColor: "var(--muted)",
+      gameScale: 0,
+      gameOpacity: 0,
+      procName: "llama-server",
+      procState: { text: "Model unloaded", cls: "pill-neutral" },
+      guardState: { text: "Keyboard active", cls: "pill-neutral" },
+      flow: "stopped",
+      linkBadge: "Sharing paused",
+      linkMeta: "Desktop in use\nNo new requests",
+      peerBadge: { text: "Reply finished", cls: "pill-ok" },
+      endpointResp: "200 OK · stream complete\nWaiting for the computer to go idle",
+      readout:
+        "When you resume typing, Auto mode stops taking new requests. Here the reply finishes within the 15-second grace period and Popcorn unloads the model.",
     },
     gaming: {
       hostBadge: { text: "Fullscreen Game", cls: "pill-amber" },
@@ -143,9 +161,33 @@
     navigator.platform ||
     "";
   let osKey = null;
-  if (/Android/i.test(ua)) osKey = "android";
-  else if (/iPhone|iPad|iPod/i.test(ua) || (/Mac/i.test(platform) && navigator.maxTouchPoints > 1)) osKey = null;
-  else if (/Mac/i.test(platform) || /Macintosh/i.test(ua)) osKey = "macos";
+  // Even on a phone, start with the computer that runs the models.
+  const mobile = /Android|iPhone|iPad|iPod/i.test(ua + " " + platform) ||
+    (/Mac/i.test(platform) && navigator.maxTouchPoints > 1);
+  if (mobile) {
+    const link = document.querySelector(".hero-note a");
+    const url = "https://petalnet.github.io/popcorn/#download";
+    link.href = url;
+    link.textContent = "Desktop link";
+    if (navigator.clipboard?.writeText) {
+      const copy = document.createElement("button");
+      copy.type = "button";
+      copy.className = "copy-desktop";
+      copy.textContent = "Copy desktop link";
+      copy.setAttribute("aria-live", "polite");
+      copy.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(url);
+          copy.textContent = "Link copied";
+          window.setTimeout(() => { copy.textContent = "Copy desktop link"; }, 1800);
+        } catch {
+          link.textContent = "Hold to copy link";
+          copy.replaceWith(link);
+        }
+      });
+      link.replaceWith(copy);
+    }
+  } else if (/Mac/i.test(platform) || /Macintosh/i.test(ua)) osKey = "macos";
   else if (/Win/i.test(platform) || /Windows/i.test(ua)) osKey = "windows";
   else if (/Linux/i.test(platform) || /Linux/i.test(ua)) osKey = "linux";
 
@@ -155,7 +197,7 @@
       card.classList.add("is-recommended");
       const primary = document.querySelector(".hero .btn-primary");
       const name = card.querySelector("h3").textContent;
-      primary.textContent = osKey === "android" ? "Get the Android app ↓" : "Download for " + name + " ↓";
+      primary.textContent = "Download for " + name + " ↓";
       // Keep architecture choices and first-run instructions visible.
       card.id = "download-" + osKey;
       primary.href = "#" + card.id;

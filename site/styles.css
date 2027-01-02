@@ -313,6 +313,16 @@ button,
   border-color: var(--muted);
 }
 
+.copy-desktop {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: var(--accent);
+  cursor: pointer;
+  font: inherit;
+  min-height: 44px;
+}
+
 .hero-note {
   margin: 14px 0 0;
   font-size: 13.5px;
@@ -641,7 +651,7 @@ button,
 .diagram-controls {
   margin-bottom: 16px;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -729,9 +739,11 @@ button,
 }
 
 /* Download Grid */
+#android { margin-top: 24px; }
+
 .dl-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
 }
 
@@ -966,6 +978,7 @@ button,
   .hero-art {
     max-width: 420px;
   }
+  .mode-btn:last-child { grid-column: 1 / -1; }
   .diagram-controls {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
