@@ -1,48 +1,110 @@
 use super::*;
 use crate::{membership::Membership, peer::Peer};
-use std::{fs, io::Write, sync::MutexGuard};
+use std::{
+    fs,
+    io::{Read, Write},
+    sync::MutexGuard,
+};
 use tokio::sync::Notify;
 
 pub(crate) fn save(path: &Path, value: &impl Serialize) -> Result<()> {
-    let tmp = path.with_extension(uuid::Uuid::new_v4().simple().to_string());
-    private_write(&tmp, &serde_json::to_vec(value)?)?;
-    fs::rename(tmp, path)?;
+    staged(path, &serde_json::to_vec(value)?)?
+        .persist(path)
+        .map_err(|err| err.error)?;
     Ok(())
 }
+
+// Keep temporary files on the destination volume. NamedTempFile owns cleanup
+// on write, sync or publish failure and creates files with mode 0600 on Unix.
+fn staged(path: &Path, data: &[u8]) -> Result<tempfile::NamedTempFile> {
+    let mut file = tempfile::NamedTempFile::new_in(path.parent().ok_or(Missing)?)?;
+    file.write_all(data)?;
+    file.as_file().sync_all()?;
+    Ok(file)
+}
+
+// A concurrent first launch must never overwrite another node's credentials.
 fn private_write(path: &Path, data: &[u8]) -> Result<()> {
-    let mut opts = fs::OpenOptions::new();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let mut f = opts.create_new(true).write(true).open(path)?;
-    f.write_all(data)?;
-    f.sync_all()?;
+    staged(path, data)?
+        .persist_noclobber(path)
+        .map_err(|err| err.error)?;
     Ok(())
 }
-fn local_key(path: &Path) -> Result<String> {
-    if !path.try_exists()? {
-        private_write(path, hex::encode(generate_bootstrap_secret()?).as_bytes())?
+
+fn validate_private(meta: &fs::Metadata) -> Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        ensure(meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0)?;
     }
     #[cfg(unix)]
+    ensure(std::os::unix::fs::MetadataExt::nlink(meta) == 1)?;
+    ensure(meta.is_file())
+}
+
+// Keep the checked handle for all reads and permission changes. The data
+// directory itself is trusted, but individual entries may have been replaced.
+fn open_private(path: &Path) -> Result<Option<fs::File>> {
+    let before = match fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => return Err(err.into()),
+    };
+    validate_private(&before)?;
+    let mut opts = fs::OpenOptions::new();
+    opts.read(true);
+    // Reject a symlink or FIFO swapped in between the metadata check and open.
+    // O_NOFOLLOW | O_NONBLOCK have different values across Unix ABIs.
+    #[cfg(target_vendor = "apple")]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut opts, 0x100 | 0x4);
+    #[cfg(all(target_os = "linux", any(target_arch = "x86", target_arch = "x86_64")))]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut opts, 0x20000 | 0x800);
+    #[cfg(all(target_os = "linux", any(target_arch = "arm", target_arch = "aarch64")))]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut opts, 0x8000 | 0x800);
+    #[cfg(windows)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        ensure(!path.is_symlink())?;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        opts.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
     }
-    let key = fs::read_to_string(path)?;
+    let file = opts.open(path)?;
+    let meta = file.metadata()?;
+    validate_private(&meta)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        ensure((before.dev(), before.ino()) == (meta.dev(), meta.ino()))?;
+        if meta.mode() & 0o7777 != 0o600 {
+            file.set_permissions(fs::Permissions::from_mode(0o600))?;
+        }
+    }
+    Ok(Some(file))
+}
+
+fn local_key(path: &Path) -> Result<String> {
+    let file = match open_private(path)? {
+        Some(file) => file,
+        None => {
+            let key = hex::encode(generate_bootstrap_secret()?);
+            private_write(path, key.as_bytes())?;
+            return Ok(key);
+        }
+    };
+    let mut key = String::new();
+    file.take(65).read_to_string(&mut key)?;
     ensure(key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit()))?;
     Ok(key)
 }
 fn identity(dir: &Path) -> Result<RecoverySecret> {
     let path = dir.join("identity.enc");
+    let existing = open_private(&path)?;
     let password = match std::env::var("POPCORN_KEYFILE_PASSWORD") {
         Ok(p) => p,
         Err(_) => local_key(&dir.join("keystore.key"))?,
     };
-    if path.try_exists()? {
-        let file: EncryptedKeyfile = serde_json::from_slice(&fs::read(path)?)?;
+    if let Some(file) = existing {
+        let file: EncryptedKeyfile = serde_json::from_reader(std::io::BufReader::new(file))?;
         return Ok(file.open(password)?.0);
     }
     let secret = RecoverySecret::generate()?;
@@ -55,10 +117,8 @@ fn identity(dir: &Path) -> Result<RecoverySecret> {
         generation: 1,
         pinned_genesis_digest: genesis.genesis_digest_sha384()?,
     };
-    save(
-        &path,
-        &EncryptedKeyfile::seal(&secret, &[manifest], password)?,
-    )?;
+    let file = EncryptedKeyfile::seal(&secret, &[manifest], password)?;
+    private_write(&path, &serde_json::to_vec(&file)?)?;
     Ok(secret)
 }
 
@@ -803,4 +863,82 @@ fn detect_llama_devices(config: &NodeConfig) -> Vec<String> {
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn save_replaces_existing_file_and_cleans_up_failed_rename() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.json");
+        save(&path, &1).unwrap();
+        save(&path, &2).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "2");
+
+        let blocked = dir.path().join("directory");
+        fs::create_dir(&blocked).unwrap();
+        assert!(save(&blocked, &3).is_err());
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn private_creation_cannot_replace_another_launch() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = dir.path().join("local_token");
+        let original = local_key(&key).unwrap();
+        assert!(private_write(&key, b"replacement").is_err());
+        assert_eq!(local_key(&key).unwrap(), original);
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+        fs::write(&key, "a".repeat(65)).unwrap();
+        assert!(local_key(&key).is_err());
+        assert!(local_key(dir.path()).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_hard_links_before_changing_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("target");
+        let key = dir.path().join("local_token");
+        fs::write(&target, "a".repeat(64)).unwrap();
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o644)).unwrap();
+        fs::hard_link(&target, &key).unwrap();
+        assert!(local_key(&key).is_err());
+        assert_eq!(
+            fs::metadata(target).unwrap().permissions().mode() & 0o777,
+            0o644
+        );
+    }
+
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn rejects_existing_and_dangling_private_file_symlinks() {
+        #[cfg(unix)]
+        use std::os::unix::fs::symlink;
+        #[cfg(windows)]
+        use std::os::windows::fs::symlink_file as symlink;
+
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("target");
+        let key = dir.path().join("local_token");
+        if let Err(err) = symlink(&target, &key) {
+            // Windows requires Developer Mode or the symlink privilege.
+            #[cfg(windows)]
+            if err.raw_os_error() == Some(1314) {
+                return;
+            }
+            panic!("cannot create test symlink: {err}");
+        }
+        symlink(&target, dir.path().join("identity.enc")).unwrap();
+        for exists in [false, true] {
+            if exists {
+                fs::write(&target, "a".repeat(64)).unwrap();
+            }
+            assert!(matches!(local_key(&key), Err(Invalid(_))));
+            assert!(matches!(identity(dir.path()), Err(Invalid(_))));
+        }
+    }
 }

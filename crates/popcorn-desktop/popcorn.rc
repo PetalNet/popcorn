@@ -1,1 +1,3 @@
+// Icon-only fallback for standalone resource compilation.
+// build.rs generates popcorn_generated.rc in OUT_DIR with this icon and Cargo version info.
 1 ICON "../../packaging/windows/popcorn.ico"

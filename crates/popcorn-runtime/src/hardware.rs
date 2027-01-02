@@ -142,15 +142,14 @@ impl HardwareProfiler {
         {
             let mut inventory =
                 HardwareSnapshot::host(name, sys.total_memory(), sys.available_memory(), false);
-            if let Ok(out) = std::process::Command::new("nvidia-smi")
-                .args([
+            if let Some(out) = crate::probe(
+                "nvidia-smi",
+                &[
                     "--query-gpu=pci.bus_id,uuid,name,memory.total,memory.free",
                     "--format=csv,noheader,nounits",
-                ])
-                .output()
-                && out.status.success()
-            {
-                for line in String::from_utf8_lossy(&out.stdout).lines() {
+                ],
+            ) {
+                for line in out.lines() {
                     inventory.nvidia(line);
                 }
             }

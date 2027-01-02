@@ -1,3 +1,5 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 use clap::Parser;
 use popcorn_node::*;
 use std::{net::SocketAddr, path::PathBuf, sync::Arc};
@@ -34,8 +36,30 @@ struct Args {
     #[arg(long)]
     release_keys: Option<PathBuf>,
 }
+#[cfg(windows)]
+fn attach_parent_console() -> bool {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn AttachConsole(process_id: u32) -> i32;
+    }
+    const ATTACH_PARENT_PROCESS: u32 = u32::MAX;
+    const ERROR_ACCESS_DENIED: i32 = 5; // Already attached (e.g. a debug build).
+    // SAFETY: The sentinel requires no process handle. Attach before starting
+    // runtime threads, since Windows may replace the process standard handles.
+    (unsafe { AttachConsole(ATTACH_PARENT_PROCESS) != 0 })
+        || std::io::Error::last_os_error().raw_os_error() == Some(ERROR_ACCESS_DENIED)
+}
+
+fn main() -> anyhow::Result<()> {
+    #[cfg(windows)]
+    let has_console = attach_parent_console();
+    #[cfg(not(windows))]
+    let has_console = true;
+    run(has_console)
+}
+
 #[tokio::main]
-async fn main() -> anyhow::Result<()> {
+async fn run(has_console: bool) -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .json()
         .with_env_filter("popcorn_node=info")
@@ -85,6 +109,11 @@ async fn main() -> anyhow::Result<()> {
                 Err(_) => tracing::warn!("release check unavailable"),
             }
         });
+    }
+    // A detached desktop or startup launch has no console to deliver Ctrl+C.
+    // Keep serving until stopped externally, retaining any inherited pipes.
+    if !has_console {
+        std::future::pending::<()>().await;
     }
     tokio::signal::ctrl_c().await?;
     node.shutdown().await;

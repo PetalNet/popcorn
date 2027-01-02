@@ -2,6 +2,8 @@ use crate::services::DesktopPrefs;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
+pub const MAX_QUOTA_GB: u32 = 500;
+
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub enum Page {
     #[default]
@@ -85,6 +87,8 @@ pub enum Command {
 #[derive(Clone, Deserialize, Default)]
 #[serde(default)]
 pub struct Device {
+    #[serde(default)]
+    pub node_version: String,
     pub name: String,
     pub target: String,
     pub profile: String,
@@ -486,7 +490,7 @@ impl State {
                 d.paused = true;
                 d.running = None;
             }
-            Command::Quota(gb) => d.quota_gb = (*gb).min(120),
+            Command::Quota(gb) => d.quota_gb = (*gb).min(MAX_QUOTA_GB),
             Command::Accept(id, anyway) => {
                 if let Some(r) = self.data.requests.iter_mut().find(|r| r.id == *id) {
                     r.accept(*anyway)
@@ -646,8 +650,10 @@ mod tests {
         assert!(s.node().running.is_none());
         s.simulate(&Command::Quota(32));
         assert!(s.at_cap());
-        s.simulate(&Command::Quota(130));
-        assert_eq!(s.node().quota_gb, 120);
+        for (requested, expected) in [(150, 150), (500, 500), (501, 500)] {
+            s.simulate(&Command::Quota(requested));
+            assert_eq!(s.node().quota_gb, expected);
+        }
         for anyway in [false, true, true] {
             s.simulate(&Command::Accept("1".into(), anyway));
             assert_eq!(s.data.requests[1].accepted, anyway);

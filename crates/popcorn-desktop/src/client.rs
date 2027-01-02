@@ -25,10 +25,46 @@ pub enum Event {
 }
 const API: &str = "http://127.0.0.1:7410/api/v1";
 
+fn read_token(path: &std::path::Path) -> Result<String> {
+    use std::{fs, io::Read};
+    let before = fs::symlink_metadata(path)?;
+    ensure!(
+        before.is_file() && !services::is_link(&before),
+        "Invalid token file"
+    );
+    let mut opts = fs::OpenOptions::new();
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        opts.custom_flags(0x0020_0000); // FILE_FLAG_OPEN_REPARSE_POINT
+    }
+    let file = opts.read(true).open(path)?;
+    let meta = file.metadata()?;
+    ensure!(
+        meta.is_file() && !services::is_link(&meta),
+        "Invalid token file"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        ensure!(
+            meta.nlink() == 1 && (before.dev(), before.ino()) == (meta.dev(), meta.ino()),
+            "Invalid token file"
+        );
+    }
+    let mut key = String::new();
+    file.take(65).read_to_string(&mut key)?;
+    ensure!(
+        key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit()),
+        "Invalid token"
+    );
+    Ok(key)
+}
+
 fn token() -> Result<String> {
     let raw = std::env::var("POPCORN_LOCAL_TOKEN").or_else(|_| {
         let dir = services::data_dir().context("No data directory")?;
-        std::fs::read_to_string(dir.join("local_token")).context("No token")
+        read_token(&dir.join("local_token")).context("No token")
     })?;
     ensure!(!raw.trim().is_empty(), "Empty credential");
     Ok(raw.trim().into())
@@ -224,6 +260,7 @@ fn snapshot(
 ) -> Result<Snapshot> {
     ensure!(status.is_object(), "Invalid status");
     let mut d: Device = serde_json::from_value(status.clone()).unwrap_or_default();
+    d.node_version = status["version"].as_str().unwrap_or_default().into();
     if d.name.is_empty() {
         d.name = status["node_alias"].as_str().unwrap_or("Local Node").into();
     }
@@ -278,7 +315,7 @@ fn snapshot(
         .as_u64()
         .or_else(|| status["storage_quota_bytes"].as_u64())
     {
-        d.quota_gb = (bytes / 1_000_000_000).min(120) as u32;
+        d.quota_gb = (bytes / 1_000_000_000).min(u64::from(MAX_QUOTA_GB)) as u32;
     }
     d.running = crate::telemetry::run(&status["running"]);
     if let Some(bytes) = models["used_bytes"].as_u64() {
@@ -523,6 +560,7 @@ impl Node {
             self.get("usage"),
             self.get("models")
         );
+        let status = status?;
         let models = m.unwrap_or_default();
         let requests = if models["requests"].is_array() {
             Value::Null
@@ -530,7 +568,7 @@ impl Node {
             self.get("requests").await.unwrap_or_default()
         };
         snapshot(
-            status?,
+            status,
             a.unwrap_or_default(),
             e.unwrap_or_default(),
             u.unwrap_or_default(),
@@ -675,7 +713,7 @@ impl Node {
             }
             Command::Quota(gb) => (
                 "control/quota".into(),
-                json!({"bytes":u64::from(gb)*1_000_000_000}),
+                json!({"bytes":u64::from(gb.min(MAX_QUOTA_GB))*1_000_000_000}),
             ),
             Command::Invite(id, confirm, _) => (
                 format!("collectives/{}/invite", segment(&id)?),
@@ -907,22 +945,76 @@ fn update_error(e: anyhow::Error, fallback: &str) -> String {
         fallback.into()
     }
 }
+#[derive(Default)]
+struct PollHealth {
+    consecutive_poll_failures: u8,
+    has_been_live: bool,
+}
+
+impl PollHealth {
+    fn offline(&mut self) -> Event {
+        *self = Self::default();
+        Event::Offline
+    }
+
+    fn record(&mut self, result: Result<Snapshot>) -> Option<Event> {
+        match result {
+            Ok(data) => {
+                self.consecutive_poll_failures = 0;
+                self.has_been_live = true;
+                Some(Event::Live(Box::new(data)))
+            }
+            Err(err) => {
+                if matches!(
+                    err.downcast_ref::<reqwest::Error>()
+                        .and_then(reqwest::Error::status),
+                    Some(reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN)
+                ) {
+                    return Some(self.offline());
+                }
+                self.consecutive_poll_failures = self.consecutive_poll_failures.saturating_add(1);
+                (!self.has_been_live || self.consecutive_poll_failures >= 3)
+                    .then_some(Event::Offline)
+            }
+        }
+    }
+}
+
 async fn worker(mut commands: channel::UnboundedReceiver<Command>, events: mpsc::Sender<Event>) {
     let http = Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(4))
+        .timeout(Duration::from_secs(8))
         .build()
         .expect("HTTP client");
     let mut timer = tokio::time::interval(Duration::from_secs(3));
     timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    let mut polling = None::<tokio::task::JoinHandle<()>>;
+    let mut health = PollHealth::default();
+    let mut polling = tokio::task::JoinSet::<(String, Result<Snapshot>)>::new();
     let mut tasks = tokio::task::JoinSet::new();
     loop {
         let cmd = tokio::select! {
+            Some(result) = polling.join_next() => {
+                let event = match result {
+                    Ok((credential, result)) if token().is_ok_and(|current| current == credential) => health.record(result),
+                    // A rotated or removed credential invalidates even a successful old snapshot.
+                    Ok(_) => Some(health.offline()),
+                    Err(err) => health.record(Err(err.into())),
+                };
+                if event.is_some_and(|event| events.send(event).is_err()) {
+                    break;
+                }
+                continue;
+            }
             _=timer.tick()=>Command::Refresh,
             c=commands.recv()=>match c{Some(c)=>c,None=>break},
-            Some(result)=tasks.join_next()=>{if let Ok(event)=result{let _=events.send(event);}timer.reset_immediately();continue}
+            Some(result) = tasks.join_next() => {
+                // A poll begun before a completed mutation may still carry the old state.
+                polling.shutdown().await;
+                if let Ok(event) = result { let _ = events.send(event); }
+                timer.reset_immediately();
+                continue;
+            }
         };
         if matches!(cmd, Command::DetectTools) {
             let _ = events.send(Event::Tools(crate::services::tools()));
@@ -978,36 +1070,38 @@ async fn worker(mut commands: channel::UnboundedReceiver<Command>, events: mpsc:
             });
             continue;
         }
-        let Ok(token) = token() else {
-            if let Command::TestEndpoint(id) = cmd {
-                let _ = events.send(Event::TestResult(id, Err("Reconnect to test".into())));
-            } else if !matches!(cmd, Command::Refresh) {
-                let _ = events.send(Event::Failed(cmd, "Computer offline".into()));
-            }
-            if events.send(Event::Offline).is_err() {
-                break;
-            }
+        if matches!(cmd, Command::Refresh) && !polling.is_empty() {
             continue;
-        };
-        let node = Node {
+        }
+        let node = token().map(|token| Node {
             #[cfg(test)]
             base: API.into(),
             http: http.clone(),
             token,
-        };
-        if matches!(cmd, Command::Refresh) {
-            if polling.as_ref().is_some_and(|t| !t.is_finished()) {
+        });
+        let Ok(node) = node else {
+            polling.shutdown().await;
+            if events.send(health.offline()).is_err() {
+                break;
+            }
+            if matches!(cmd, Command::Refresh) {
                 continue;
             }
-            let sender = events.clone();
-            polling = Some(tokio::spawn(async move {
-                let event = match node.poll().await {
-                    Ok(data) => Event::Live(Box::new(data)),
-                    Err(_) => Event::Offline,
-                };
-                let _ = sender.send(event);
-            }));
-        } else if matches!(
+            if let Command::TestEndpoint(id) = cmd {
+                let _ = events.send(Event::TestResult(id, Err("Reconnect to test".into())));
+            } else {
+                let _ = events.send(Event::Failed(cmd, "Computer offline".into()));
+            }
+            continue;
+        };
+        if matches!(cmd, Command::Refresh) {
+            polling.spawn(async move {
+                let result = node.poll().await;
+                (node.token, result)
+            });
+            continue;
+        }
+        if matches!(
             cmd,
             Command::Accept(..)
                 | Command::AcceptTarget { .. }
@@ -1032,9 +1126,7 @@ async fn worker(mut commands: channel::UnboundedReceiver<Command>, events: mpsc:
                 }
             });
         } else {
-            if let Some(pending) = polling.take() {
-                pending.abort();
-            }
+            polling.shutdown().await;
             let failure = match cmd {
                 Command::Quota(_) => {
                     "Couldn’t change storage. Check available space and wait for downloads to finish."
@@ -1056,6 +1148,72 @@ async fn worker(mut commands: channel::UnboundedReceiver<Command>, events: mpsc:
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn authorization_failure_bypasses_transient_failure_threshold() -> Result<()> {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let node = Node {
+            base: format!("http://{}", listener.local_addr()?),
+            http: Client::builder()
+                .no_proxy()
+                .timeout(Duration::from_secs(3))
+                .build()?,
+            token: "test".into(),
+        };
+        let server = tokio::spawn(async move {
+            for status in [503, 401, 403] {
+                let (mut socket, _) = listener.accept().await?;
+                let mut request = [0; 1024];
+                let _ = socket.read(&mut request).await?;
+                socket.write_all(format!("HTTP/1.1 {status} Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes()).await?;
+            }
+            Ok::<_, std::io::Error>(())
+        });
+        for immediate in [false, true, true] {
+            let mut health = PollHealth::default();
+            health.record(Ok(Snapshot::default()));
+            let failure = node.get("status").await.unwrap_err();
+            assert_eq!(
+                matches!(health.record(Err(failure)), Some(Event::Offline)),
+                immediate
+            );
+        }
+        server.await??;
+        Ok(())
+    }
+
+    #[test]
+    fn credential_loss_resets_poll_health() {
+        let mut health = PollHealth::default();
+        health.record(Ok(Snapshot::default()));
+        assert!(health.record(Err(anyhow::anyhow!("timeout"))).is_none());
+        assert!(matches!(health.offline(), Event::Offline));
+        assert!(matches!(
+            health.record(Err(anyhow::anyhow!("timeout"))),
+            Some(Event::Offline)
+        ));
+        assert!(matches!(
+            health.record(Ok(Snapshot::default())),
+            Some(Event::Live(_))
+        ));
+    }
+
+    #[test]
+    fn poll_failures_require_three_after_a_live_snapshot() {
+        let mut health = PollHealth::default();
+        let failure = || Err(anyhow::anyhow!("poll failed"));
+        assert!(matches!(health.record(failure()), Some(Event::Offline)));
+        for _ in 0..2 {
+            assert!(matches!(
+                health.record(Ok(Snapshot::default())),
+                Some(Event::Live(_))
+            ));
+            assert!(health.record(failure()).is_none());
+            assert!(health.record(failure()).is_none());
+            assert!(matches!(health.record(failure()), Some(Event::Offline)));
+        }
+    }
+
     #[test]
     fn bearer_and_deserialization() {
         let node = Node {
@@ -1092,7 +1250,7 @@ async fn control_wire_protocol() -> Result<()> {
             ("control/pause", json!({"seconds":7200})),
             ("control/resume", json!({})),
             ("control/stop-now", json!({})),
-            ("control/quota", json!({"bytes":120000000000u64})),
+            ("control/quota", json!({"bytes":500000000000u64})),
             ("requests/r_1/accept", json!({})),
             ("requests/r_1/cancel", json!({})),
             (
@@ -1152,7 +1310,7 @@ async fn control_wire_protocol() -> Result<()> {
         Command::Control(TrayCommand::Pause),
         Command::Control(TrayCommand::Resume),
         Command::Control(TrayCommand::Stop),
-        Command::Quota(120),
+        Command::Quota(501),
         Command::Accept("r_1".into(), false),
         Command::CancelRequest("r_1".into()),
         Command::AcceptTarget {
@@ -1212,12 +1370,12 @@ fn live_hardware_and_installed_catalog() {
         "reserve_bytes":1_u64<<30,"sharing_profile":"dedicated","enabled":true});
     let mut second = target.clone();
     second["id"] = json!("gpu2");
-    let status = json!({"node_alias":"Desk","quiet_schedule_label":"Off","quiet_now":false,
+    let status = json!({"node_alias":"Desk","version":"1.2.3","quiet_schedule_label":"Off","quiet_now":false,
         "eligible_any":true,"onboarding_completed":true,"targets":[target,second],
         "p2p":[{"collective_id":"other","pending_redemptions":["wrong"]},{"collective_id":"abc","pending_redemptions":["fp"]}],
         "collectives":[{"name":"Home","collective_id":"abc","peer_count":2,"member_count":3}]});
     let descriptor = popcorn_runtime::ModelCatalogManager::bundled().remove(0);
-    let models = json!({"quota_bytes":40_000_000_000u64,"used_bytes":3_000_000_000u64,
+    let models = json!({"quota_bytes":150_000_000_000u64,"used_bytes":3_000_000_000u64,
         "reserved_bytes":1_000_000_000u64,"models":[descriptor],
         "installed":[{"model":descriptor,"target":"gpu","pin":true}],
         "policies":{"gpu":{"pinned_installed":[descriptor.id]}},
@@ -1237,7 +1395,8 @@ fn live_hardware_and_installed_catalog() {
     assert_eq!(d.quiet_schedule, "Off");
     assert_eq!(d.profile, "Dedicated");
     assert_eq!(d.sharing(), Sharing::Ready);
-    assert_eq!((d.quota_gb, d.pinned_gb), (40, 4.));
+    assert_eq!(d.node_version, "1.2.3");
+    assert_eq!((d.quota_gb, d.pinned_gb), (150, 4.));
     assert_eq!(data.collectives[0].pending_redemptions, ["fp"]);
     assert_eq!(data.collectives[0].summary, "3 people · 3 computers");
     assert!(data.onboarding_completed && data.has_local_token);

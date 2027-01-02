@@ -26,7 +26,7 @@ impl Desktop {
                     )))
                     .when(cap, |b| b.child(tag("Limit reached", p.red, p.danger)))
                     .child(space())
-                    .child(mono("120 GB")),
+                    .child(mono(format!("{MAX_QUOTA_GB} GB"))),
             );
         top.child(label("Lower limits keep existing files.", p))
     }

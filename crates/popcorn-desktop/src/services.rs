@@ -1,6 +1,24 @@
 use anyhow::{Result, ensure};
 use popcorn_pqc::{MlDsa65PublicKey, SignedReleaseManifest};
-use std::{env, time::Duration};
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+use std::{env, path::PathBuf, time::Duration};
+
+pub fn is_link(meta: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        meta.file_attributes() & 0x400 != 0
+    }
+    #[cfg(not(windows))]
+    meta.is_symlink()
+}
+
+#[cfg(windows)]
+fn system_tool(name: &str) -> Option<PathBuf> {
+    let root = PathBuf::from(env::var_os("SystemRoot")?);
+    root.is_absolute().then(|| root.join("System32").join(name))
+}
 
 pub fn autostart() -> Option<bool> {
     #[cfg(target_os = "macos")]
@@ -25,7 +43,8 @@ pub fn autostart() -> Option<bool> {
     }
     #[cfg(target_os = "windows")]
     {
-        std::process::Command::new("reg.exe")
+        std::process::Command::new(system_tool("reg.exe")?)
+            .creation_flags(0x08000000)
             .args([
                 "query",
                 r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
@@ -270,7 +289,10 @@ pub async fn install_update(asset_name: &str, download_url: &str) -> Result<std:
     let mut response = release_response(release_client(600)?.get(download_url).send().await?)?;
     let root = env::temp_dir().join("popcorn-update");
     fs::create_dir_all(&root)?;
-    ensure!(!root.is_symlink(), "Invalid update directory");
+    ensure!(
+        !is_link(&fs::symlink_metadata(&root)?),
+        "Invalid update directory"
+    );
     let dir = root.join(format!(
         "{}-{}",
         std::process::id(),
@@ -343,14 +365,14 @@ fn launch_installer(dir: &Path, path: &Path) -> Result<std::process::Child> {
     };
     #[cfg(windows)]
     let mut cmd = {
-        use std::os::windows::process::CommandExt;
         let script = dir.join("install.ps1");
         write_new(&script, include_bytes!("install.ps1"))?;
-        let install_dir = env::current_exe()
-            .ok()
-            .and_then(|p| p.parent().map(Path::to_path_buf))
-            .unwrap_or_default();
-        let mut cmd = Command::new("powershell.exe");
+        let exe = env::current_exe()?;
+        let install_dir = exe.parent().context("Missing installation directory")?;
+        let mut cmd = Command::new(
+            system_tool(r"WindowsPowerShell\v1.0\powershell.exe")
+                .context("Missing Windows directory")?,
+        );
         cmd.creation_flags(0x08000200)
             .args([
                 "-NoProfile",
@@ -379,7 +401,7 @@ fn launch_installer(dir: &Path, path: &Path) -> Result<std::process::Child> {
         anyhow::bail!("Unsupported installer")
     }
 }
-fn bin_dirs() -> Vec<std::path::PathBuf> {
+fn bin_dirs() -> Vec<PathBuf> {
     let mut paths = env::split_paths(&env::var_os("PATH").unwrap_or_default()).collect::<Vec<_>>();
     if let Some(home) = dirs::home_dir() {
         paths.extend(
@@ -401,14 +423,44 @@ fn bin_dirs() -> Vec<std::path::PathBuf> {
     paths.retain(|p| p.is_absolute());
     paths
 }
-fn binary(name: &str) -> Option<std::path::PathBuf> {
+fn binary(name: &str) -> Option<PathBuf> {
     let filename = format!("{name}{}", env::consts::EXE_SUFFIX);
     let sibling = env::current_exe().ok().map(|p| p.with_file_name(&filename));
-    sibling
-        .into_iter()
-        .chain(bin_dirs().into_iter().map(|d| d.join(&filename)))
-        .find(|p| p.is_file())
+    // Only native executables may run or be saved as MCP commands.
+    find_binary_in(sibling, &bin_dirs(), name, cfg!(windows), false)
 }
+
+fn find_binary_in(
+    sibling: Option<PathBuf>,
+    dirs: &[PathBuf],
+    name: &str,
+    windows: bool,
+    detect_scripts: bool,
+) -> Option<PathBuf> {
+    let usable = |path: &PathBuf| {
+        if windows {
+            path.symlink_metadata()
+                .is_ok_and(|m| m.is_file() && !is_link(&m))
+        } else {
+            path.is_file()
+        }
+    };
+    if sibling.as_ref().is_some_and(usable) {
+        return sibling;
+    }
+    let suffixes: &[&str] = if windows && detect_scripts {
+        &[".exe", ".com", ".cmd", ".bat"]
+    } else if windows {
+        &[".exe", ".com"]
+    } else {
+        &[""]
+    };
+    suffixes.iter().find_map(|suffix| {
+        let filename = format!("{name}{suffix}");
+        dirs.iter().map(|dir| dir.join(&filename)).find(usable)
+    })
+}
+
 pub fn tools() -> Vec<(String, bool)> {
     let paths = bin_dirs();
     [
@@ -427,11 +479,7 @@ pub fn tools() -> Vec<(String, bool)> {
                 })
                 .exists()
             })
-            || paths.iter().any(|dir| {
-                dir.join(format!("{bin}{}", env::consts::EXE_SUFFIX))
-                    .is_file()
-                    || cfg!(windows) && dir.join(format!("{bin}.cmd")).is_file()
-            });
+            || find_binary_in(None, &paths, bin, cfg!(windows), true).is_some();
         (name.into(), found)
     })
     .collect()
@@ -709,7 +757,10 @@ fn codex_config(old: &[u8], popcorn: &Path) -> Result<String> {
     let result = (|| {
         let config = dir.join("config.toml");
         write_new(&config, old)?;
-        let status = std::process::Command::new(codex)
+        let mut cmd = std::process::Command::new(codex);
+        #[cfg(windows)]
+        cmd.creation_flags(0x08000000);
+        let status = cmd
             .env("CODEX_HOME", &dir)
             .current_dir(&dir)
             .args(["mcp", "add", "popcorn", "--"])
@@ -1006,5 +1057,44 @@ fn claude_merge_preserves_servers_and_invalid_config() -> Result<()> {
     assert!(configure_tool("claude", &home, &bin).is_err());
     assert_eq!(fs::read(&path)?, b"{");
     fs::remove_dir_all(home)?;
+    Ok(())
+}
+
+#[test]
+fn windows_binary_precedence() -> Result<()> {
+    let root = env::temp_dir().join(format!(
+        "popcorn-test-bin-{}-{}",
+        std::process::id(),
+        chrono::Utc::now().timestamp_micros()
+    ));
+    let dirs = [root.join("npm"), root.join("bin")];
+    fs::create_dir(&root)?;
+    for dir in &dirs {
+        fs::create_dir(dir)?;
+    }
+    let sibling = root.join("codex.exe");
+    let lookup = || find_binary_in(Some(sibling.clone()), &dirs, "codex", true, true);
+    fs::create_dir(dirs[0].join("codex.exe"))?;
+    assert_eq!(lookup(), None);
+    for path in [
+        dirs[0].join("codex.bat"),
+        dirs[0].join("codex.cmd"),
+        dirs[1].join("codex.com"),
+        dirs[1].join("codex.exe"),
+        sibling.clone(),
+    ] {
+        fs::write(&path, b"")?;
+        let native = matches!(
+            path.extension().and_then(|e| e.to_str()),
+            Some("exe" | "com")
+        );
+        assert_eq!(
+            find_binary_in(Some(sibling.clone()), &dirs, "codex", true, false),
+            native.then(|| path.clone())
+        );
+        assert_eq!(lookup(), Some(path));
+    }
+    assert_eq!(find_binary_in(None, &dirs, "codex", false, false), None);
+    fs::remove_dir_all(root)?;
     Ok(())
 }
