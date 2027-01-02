@@ -6935,7 +6935,7 @@ dependencies = [
 
 [[package]]
 name = "popcorn-cli"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "anyhow",
  "axum",
@@ -6962,7 +6962,7 @@ dependencies = [
 
 [[package]]
 name = "popcorn-core"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "chrono",
  "ciborium",
@@ -6977,7 +6977,7 @@ dependencies = [
 
 [[package]]
 name = "popcorn-desktop"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "anyhow",
  "chrono",
@@ -7000,7 +7000,7 @@ dependencies = [
 
 [[package]]
 name = "popcorn-mobile-ffi"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -7022,7 +7022,7 @@ dependencies = [
 
 [[package]]
 name = "popcorn-net"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "bytes",
  "chrono",
@@ -7049,7 +7049,7 @@ dependencies = [
 
 [[package]]
 name = "popcorn-node"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "anyhow",
  "axum",
@@ -7086,7 +7086,7 @@ dependencies = [
 
 [[package]]
 name = "popcorn-pqc"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "aes-gcm 0.10.3",
  "argon2",
@@ -7111,7 +7111,7 @@ dependencies = [
 
 [[package]]
 name = "popcorn-runtime"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "async-trait",
  "axum",
@@ -7134,7 +7134,7 @@ dependencies = [
 
 [[package]]
 name = "popcorn-store"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "chrono",
  "ciborium",

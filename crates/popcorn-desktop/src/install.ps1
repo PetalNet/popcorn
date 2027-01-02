@@ -184,11 +184,11 @@ try {
     try { $held = $lock.WaitOne(0) } catch [Threading.AbandonedMutexException] { $held = $true }
     if (!$held) { throw 'Another Popcorn maintenance operation is running.' }
     $root = [IO.DirectoryInfo]$PSScriptRoot
-    $expected = Join-Path ([IO.Path]::GetTempPath()) 'popcorn-update'
+    $expected = [IO.Path]::GetFullPath((Join-Path ([IO.Path]::GetTempPath()) 'popcorn-update'))
     if ($root.Parent.FullName -ne $expected -or $root.Name -notmatch '^[0-9]+-[0-9]+\z' -or
-        [IO.Path]::GetDirectoryName($Asset) -ne $root.FullName -or
+        [IO.Path]::GetFullPath([IO.Path]::GetDirectoryName($Asset)) -ne $root.FullName -or
         [IO.Path]::GetFileName($Asset) -notmatch '^update\.(zip|msi|exe)\z') {
-        throw 'Invalid update directory'
+        throw "Invalid update directory: $($root.FullName) (expected $expected, asset $Asset)"
     }
     Assert-PlainPath ([IO.FileInfo]$Asset)
     Assert-PlainPath ([IO.FileInfo]$PSCommandPath)

@@ -51,7 +51,7 @@ if ((Test-Path $link) -or (Test-Path "$root\popcorn.exe") -or
 $portable = Join-Path $env:RUNNER_TEMP 'portable copy'
 Copy-Item -Recurse $env:BIN_DIR $portable
 foreach ($layout in 'legacy','current','incomplete') {
-    $work = Join-Path $env:TEMP "popcorn-update\$PID-$([DateTime]::UtcNow.Ticks)"
+    $work = Join-Path ([IO.Path]::GetTempPath()) "popcorn-update\$PID-$([DateTime]::UtcNow.Ticks)"
     New-Item -ItemType Directory -Path $work -Force | Out-Null
     Copy-Item 'crates\popcorn-desktop\src\install.ps1' $work
     if ($layout -eq 'current') { Copy-Item "$PSScriptRoot\uninstall.ps1" $env:BIN_DIR }
