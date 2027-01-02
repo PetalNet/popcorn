@@ -46,7 +46,9 @@ pub enum TrayCommand {
 pub enum Command {
     Refresh,
     RenameNode(String),
-    CompleteOnboarding(bool),
+    CompleteOnboarding {
+        pair_phone: bool,
+    },
     SetProfile(String),
     ClearQuiet,
     Workdays,
@@ -414,6 +416,8 @@ impl Snapshot {
         friendly(name, "Shared model")
     }
 }
+pub const SETUP_STEPS: [&str; 6] = ["Name", "Sharing", "Group", "Models", "Connect", "Phone"];
+
 impl State {
     pub fn model_name(&self, id: &str) -> String {
         self.data.model_name(id)
@@ -457,7 +461,10 @@ impl State {
         self.onboarding_auto_checked = true;
         self.onboarding_active = !data.onboarding_completed && !prefs.onboarding_paused;
         if !data.onboarding_completed {
-            self.onboarding_step = prefs.onboarding_step.unwrap_or(0).min(4);
+            self.onboarding_step = prefs
+                .onboarding_step
+                .unwrap_or(0)
+                .min(SETUP_STEPS.len() - 1);
         }
         self.onboarding_active
     }
@@ -745,7 +752,9 @@ fn setup_restores_progress_and_respects_pause() {
     for (saved, paused, step) in [
         (None, false, 0),
         (Some(2), false, 2),
-        (Some(99), false, 4),
+        (Some(4), false, 4),
+        (Some(5), true, 5),
+        (Some(99), false, 5),
         (Some(3), true, 3),
     ] {
         let prefs = DesktopPrefs {

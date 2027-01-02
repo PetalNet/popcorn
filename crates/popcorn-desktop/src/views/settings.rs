@@ -287,7 +287,11 @@ impl Desktop {
                                 let step = self.s.onboarding_step;
                                 r.child(primary(
                                     "resume",
-                                    format!("Resume setup (Step {} of 5)", step + 1),
+                                    format!(
+                                        "Resume setup (Step {} of {})",
+                                        step + 1,
+                                        SETUP_STEPS.len()
+                                    ),
                                     p,
                                     cx,
                                     move |v, _| v.setup(step),

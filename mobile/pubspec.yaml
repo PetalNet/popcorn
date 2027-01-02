@@ -1,7 +1,7 @@
 name: popcorn_mobile
 description: "Administer your Popcorn Nodes."
 publish_to: 'none'
-version: 0.1.14+14
+version: 0.1.15+15
 environment:
   sdk: ^3.10.7
 dependencies:

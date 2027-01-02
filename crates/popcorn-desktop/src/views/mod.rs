@@ -485,9 +485,9 @@ impl Desktop {
         self.s.qr = None;
         self.s.navigate(Page::Home);
     }
-    fn complete_setup(&mut self) {
+    fn complete_setup(&mut self, pair_phone: bool) {
         self.save_setup(None, false);
-        self.send(Command::CompleteOnboarding(true));
+        self.send(Command::CompleteOnboarding { pair_phone });
     }
     fn setup(&mut self, step: usize) {
         let _ = self.tx.send(Command::DetectTools);
@@ -656,7 +656,7 @@ impl Desktop {
                 self.paste = Some(String::new());
                 self.s.message = "Collective joined.".into()
             }
-            Event::Completed(saved) => {
+            Event::Completed { saved, pair_phone } => {
                 if saved {
                     self.s.data.onboarding_completed = true;
                 }
@@ -667,6 +667,9 @@ impl Desktop {
                     "Setup complete".into()
                 } else {
                     "Update Popcorn to save setup.".into()
+                };
+                if pair_phone {
+                    self.pair_phone(self.s.collective);
                 }
             }
             Event::TestResult(id, result) => {

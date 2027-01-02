@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) const STEPS: [&str; 5] = ["Name", "Sharing", "Group", "Models", "Connect"];
+const ANDROID_URL: &str = "https://petalnet.github.io/popcorn/#android";
 
 pub(super) const PROFILES: [(&str, &str); 3] = [
     ("Auto", "When idle"),
@@ -11,11 +11,16 @@ pub(super) const PROFILES: [(&str, &str); 3] = [
 impl Desktop {
     pub(super) fn onboarding(&self, p: Palette, cx: &Cx) -> Div {
         let step = self.s.onboarding_step;
+        let phone = step == SETUP_STEPS.len() - 1;
         let d = self.s.node();
         let bar = row()
             .child(self.brand(p, cx))
             .child(title("Set up Popcorn"))
-            .child(tag(format!("Step {} of 5", step + 1), p.muted, p.key))
+            .child(tag(
+                format!("Step {} of {}", step + 1, SETUP_STEPS.len()),
+                p.muted,
+                p.key,
+            ))
             .child(space())
             .child(
                 button("pause-setup", "Finish later", cx, |v, _| v.pause_setup())
@@ -24,7 +29,7 @@ impl Desktop {
         let offset = self.motion.step_offset().clamp(-1., 1.);
         let progress = row()
             .flex_shrink_0()
-            .children(STEPS.into_iter().enumerate().map(|(i, name)| {
+            .children(SETUP_STEPS.into_iter().enumerate().map(|(i, name)| {
                 chip(("setup-step", i), name, i == step, p, cx, move |v, _| {
                     v.go_to_step(i)
                 })
@@ -204,7 +209,7 @@ impl Desktop {
                 .child(title("Starter Models"))
                 .child(label("Downloads continue during setup.", p))
                 .child(self.model_list(0, p, cx)),
-            _ => card
+            4 => card
                 .child(heading("Connect your AI tools"))
                 .when(!self.s.downloading.is_empty(), |c| {
                     c.child(tag("Downloading…", p.on_key, p.selected))
@@ -247,6 +252,18 @@ impl Desktop {
                     .into_iter()
                     .map(|(key, value)| row().child(label(key, p)).child(space()).child(value)),
                 ),
+            _ => {
+                // The install link is public. Request a pairing code only after explicit opt-in.
+                static INSTALL_QR: std::sync::LazyLock<Option<qrcode::QrCode>> =
+                    std::sync::LazyLock::new(|| qrcode::QrCode::new(ANDROID_URL).ok());
+                card.items_center()
+                    .child(heading("Control sharing from your phone"))
+                    .child("Your computer runs the models. Pause sharing from the optional Android app.")
+                    .when_some(INSTALL_QR.clone(), |c, qr| c.child(sheets::qr_grid(qr)))
+                    .child(label("Scan with your phone’s camera to install the Android app.", p))
+                    .child(ANDROID_URL)
+                    .child(label("Already installed? Choose Pair a phone below, or pair later in Settings.", p))
+            }
         };
         let footer = row()
             .border_t_1()
@@ -256,10 +273,13 @@ impl Desktop {
                 r.child(button("back", "Back", cx, move |v, _| v.go_to_step(step - 1)).bg(p.key))
             })
             .child(space())
+            .when(phone, |r| {
+                r.child(button("skip-phone", "Skip", cx, |v, _| v.complete_setup(false)).bg(p.key))
+            })
             .child(primary(
                 "continue",
-                if step == 4 {
-                    "Finish & Open Popcorn"
+                if phone {
+                    "Pair a phone"
                 } else if step == 2 && self.s.group_busy {
                     if self.s.onboarding_collective_tab == 1 {
                         "Joining…"
@@ -272,8 +292,8 @@ impl Desktop {
                 p,
                 cx,
                 move |v, cx| {
-                    if step == 4 {
-                        v.complete_setup()
+                    if phone {
+                        v.complete_setup(true)
                     } else if step == 2 {
                         if !v.s.data.collectives.is_empty() {
                             v.s.group_busy = false;

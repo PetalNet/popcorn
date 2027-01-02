@@ -315,17 +315,20 @@ impl Desktop {
                                     .child(title("Finish setting up Popcorn"))
                                     .child(label(
                                         format!(
-                                            "Paused on Step {} of 5 ({})",
+                                            "Paused on Step {} of {} ({})",
                                             step + 1,
-                                            onboarding::STEPS[step]
+                                            SETUP_STEPS.len(),
+                                            SETUP_STEPS[step]
                                         ),
                                         p,
                                     )),
                             )
                             .child(space())
                             .child(
-                                button("mark-done", "Mark done", cx, |v, _| v.complete_setup())
-                                    .bg(p.key),
+                                button("mark-done", "Mark done", cx, |v, _| {
+                                    v.complete_setup(false)
+                                })
+                                .bg(p.key),
                             )
                             .child(primary("resume", "Resume setup", p, cx, move |v, _| {
                                 v.setup(step)

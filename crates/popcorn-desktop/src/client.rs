@@ -16,7 +16,7 @@ pub enum Event {
     Failed(Command, String),
     Created(String),
     Joined,
-    Completed(bool),
+    Completed { saved: bool, pair_phone: bool },
     UpdateState(UpdateState),
     TestResult(String, Result<String, String>),
     Catalog(usize, Vec<Model>),
@@ -662,6 +662,7 @@ impl Node {
             Command::Propose(..) | Command::Request(..) => "Request sent",
             _ => "Saved",
         };
+        let pair_phone = matches!(&c, Command::CompleteOnboarding { pair_phone: true });
         let (path, body) = match c {
             Command::TestEndpoint(id) => {
                 let result = self.test_endpoint(&id).await.map_err(String::from);
@@ -687,10 +688,9 @@ impl Node {
                 ));
             }
             Command::RenameNode(name) => ("control/node-alias".into(), json!({"node_alias":name})),
-            Command::CompleteOnboarding(completed) => (
-                "control/onboarding".into(),
-                json!({ "completed":completed }),
-            ),
+            Command::CompleteOnboarding { .. } => {
+                ("control/onboarding".into(), json!({ "completed":true }))
+            }
             Command::SetProfile(profile) => (
                 "control/profile".into(),
                 json!({"target_id":"all","profile":profile.to_lowercase()}),
@@ -853,7 +853,10 @@ impl Node {
             .send()
             .await?;
         if path == "control/onboarding" && response.status() == reqwest::StatusCode::NOT_FOUND {
-            return Ok(Event::Completed(false));
+            return Ok(Event::Completed {
+                saved: false,
+                pair_phone,
+            });
         }
         if !response.status().is_success() {
             let status = response.status();
@@ -902,7 +905,12 @@ impl Node {
                 )));
             }
             "collectives/join" => return Ok(Event::Joined),
-            "control/onboarding" => return Ok(Event::Completed(true)),
+            "control/onboarding" => {
+                return Ok(Event::Completed {
+                    saved: true,
+                    pair_phone,
+                });
+            }
             "requests" => {
                 let doc = response.json::<Value>().await.unwrap_or_default();
                 return Ok(Event::Message(
@@ -1260,6 +1268,7 @@ async fn control_wire_protocol() -> Result<()> {
             ),
             ("control/node-alias", json!({"node_alias":"Studio"})),
             ("control/onboarding", json!({"completed":true})),
+            ("control/onboarding", json!({"completed":true})),
             (
                 "control/profile",
                 json!({"target_id":"all","profile":"dedicated"}),
@@ -1322,14 +1331,20 @@ async fn control_wire_protocol() -> Result<()> {
             anyway: true,
         },
         Command::RenameNode("Studio".into()),
-        Command::CompleteOnboarding(true),
+        Command::CompleteOnboarding { pair_phone: false },
+        Command::CompleteOnboarding { pair_phone: true },
         Command::SetProfile("Dedicated".into()),
         Command::Confirm("group".into(), "fp".into(), false),
         Command::JoinCollective("test".into()),
         Command::RemoveModel("gpu".into(), "m".into()),
         Command::ImportLocal("gpu".into(), "/models/a.gguf".into()),
     ] {
-        node.dispatch(cmd).await?;
+        let event = node.dispatch(cmd.clone()).await?;
+        if let Command::CompleteOnboarding { pair_phone } = cmd {
+            assert!(
+                matches!(event, Event::Completed { saved: true, pair_phone: requested } if requested == pair_phone)
+            );
+        }
     }
     server.await?
 }

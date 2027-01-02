@@ -3,34 +3,35 @@ use models::{matches_query, model_size, sort_models, trust_badge};
 use popcorn_pqc::qr::QrCommitment;
 
 fn grid(code: QrCommitment) -> Option<impl IntoElement> {
-    let matrix = code.matrix().ok()?;
+    Some(qr_grid(code.matrix().ok()?))
+}
+
+pub(super) fn qr_grid(matrix: qrcode::QrCode) -> impl IntoElement {
     let width = matrix.width();
     let scale = (300 / (width + 8)).clamp(1, 4);
     let side = px(((width + 8) * scale) as f32);
-    Some(
-        canvas(
-            |_, _, _| (),
-            move |bounds, _, window, _| {
-                window.paint_quad(fill(bounds, rgb(0xffffff)));
-                for (i, color) in matrix.into_colors().into_iter().enumerate() {
-                    if color.select(true, false) {
-                        let offset = point(
-                            px(((i % width + 4) * scale) as f32),
-                            px(((i / width + 4) * scale) as f32),
-                        );
-                        window.paint_quad(fill(
-                            Bounds::new(
-                                bounds.origin + offset,
-                                size(px(scale as f32), px(scale as f32)),
-                            ),
-                            rgb(0),
-                        ));
-                    }
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            window.paint_quad(fill(bounds, rgb(0xffffff)));
+            for (i, color) in matrix.into_colors().into_iter().enumerate() {
+                if color.select(true, false) {
+                    let offset = point(
+                        px(((i % width + 4) * scale) as f32),
+                        px(((i / width + 4) * scale) as f32),
+                    );
+                    window.paint_quad(fill(
+                        Bounds::new(
+                            bounds.origin + offset,
+                            size(px(scale as f32), px(scale as f32)),
+                        ),
+                        rgb(0),
+                    ));
                 }
-            },
-        )
-        .size(side),
+            }
+        },
     )
+    .size(side)
 }
 impl Desktop {
     pub(super) fn join(&mut self, cx: &Cx) {

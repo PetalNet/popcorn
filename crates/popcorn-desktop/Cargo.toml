@@ -11,6 +11,7 @@ path = "src/main.rs"
 [dependencies]
 popcorn-core.workspace = true
 popcorn-pqc.workspace = true
+qrcode.workspace = true
 popcorn-store.workspace = true
 popcorn-runtime.workspace = true
 gpui-kit.workspace = true
