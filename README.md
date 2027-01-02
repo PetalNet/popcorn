@@ -24,7 +24,7 @@ Node daemon (`popcorn-node`) and the CLI (`popcorn`).
 | Linux (x64, AppImage) | [Popcorn-linux-x86_64.AppImage](https://github.com/PetalNet/popcorn/releases/latest/download/Popcorn-linux-x86_64.AppImage) | `chmod +x` and run; includes Vulkan/CPU `llama-server` |
 | Linux (x64, Debian/Ubuntu) | [popcorn-linux-amd64.deb](https://github.com/PetalNet/popcorn/releases/latest/download/popcorn-linux-amd64.deb) | `sudo apt install ./popcorn-linux-amd64.deb`; includes `llama-server` and user service |
 | Linux (arm64, Debian/Ubuntu) | [popcorn-linux-arm64.deb](https://github.com/PetalNet/popcorn/releases/latest/download/popcorn-linux-arm64.deb) | `sudo apt install ./popcorn-linux-arm64.deb`; includes `llama-server` and user service |
-| Android (arm64) | [Popcorn-android-arm64.apk](https://github.com/PetalNet/popcorn/releases/latest/download/Popcorn-android-arm64.apk) | Companion admin app only; never serves inference |
+| Android (arm64) | [F-Droid](#android) or [Popcorn-android-arm64.apk](https://github.com/PetalNet/popcorn/releases/latest/download/Popcorn-android-arm64.apk) | Companion admin app only; never serves inference |
 
 Checksums for every file are published in
 [SHA256SUMS.txt](https://github.com/PetalNet/popcorn/releases/latest/download/SHA256SUMS.txt),
@@ -34,6 +34,19 @@ with GitHub build provenance attestations attached to each release.
 and clear quarantine before first launch (`xattr -dr com.apple.quarantine
 /Applications/Popcorn.app`, or Right-click -> Open). On Windows, click **More
 info -> Run anyway** if SmartScreen prompts.
+
+### Android
+
+Add the [F-Droid repo](https://fdroid.link/#https://fdroid.petalcat.dev/repo?fingerprint=F87F8ABA330DB2A495A524B217A5CDDB1EF7F37B7CE2032C599CD731D0D23872)
+([QR code](https://fdroid.petalcat.dev/repo/index.png)) and install Popcorn from
+it for automatic updates, or download `Popcorn-android-arm64.apk` directly from
+GitHub Releases. arm64 only. Updates track tagged GitHub Releases.
+
+Repo fingerprint:
+
+```
+F87F8ABA330DB2A495A524B217A5CDDB1EF7F37B7CE2032C599CD731D0D23872
+```
 
 ## Features
 
