@@ -16,7 +16,7 @@
       peerBadge: { text: "Streaming · 48 tok/s", cls: "pill-ok" },
       endpointResp: "200 OK · text/event-stream\n1:1 binding -> gaming-rig / RTX 4090",
       readout:
-        "While your PC is idle in Auto mode, your friend calls an explicit 1:1 loopback URL over direct encrypted QUIC. No VPN, no central server, and no hidden router.",
+        "Your friend’s editor sends requests to the model on your idle PC over an encrypted connection.",
     },
     gaming: {
       hostBadge: { text: "Fullscreen Game", cls: "pill-amber" },
@@ -26,15 +26,15 @@
       gameScale: 0.72,
       gameOpacity: 0.9,
       procName: "llama-server",
-      procState: { text: "Reaped after 15s drain", cls: "pill-amber" },
+      procState: { text: "Model unloaded", cls: "pill-amber" },
       guardState: { text: "Fullscreen detected locally", cls: "pill-amber" },
-      flow: "draining",
+      flow: "stopped",
       linkBadge: "Admission closed",
       linkMeta: "Local OS probe wins\nVRAM freed for your game",
       peerBadge: { text: "Interrupted", cls: "pill-amber" },
-      endpointResp: "status: \"interrupted\" (partial output preserved)\nZero silent rerouting — Harness decides next step",
+      endpointResp: "status: \"interrupted\" (partial output preserved)\nYour coding agent decides what to do next",
       readout:
-        "Launch a fullscreen game and Popcorn immediately stops new admissions, drains for up to 15 seconds, and reaps llama-server so your GPU has 100% of its VRAM back.",
+        "Popcorn stops the model immediately when it detects a fullscreen game. The green bar shows the game’s memory use. Your friend sees that the request was interrupted.",
     },
     stop: {
       hostBadge: { text: "Paused · Stop Now", cls: "pill-danger" },
@@ -52,7 +52,7 @@
       peerBadge: { text: "Target Paused", cls: "pill-danger" },
       endpointResp: "503 Target paused by owner (stop_now)\nNo background retries or fallback",
       readout:
-        "Hit Stop Now from the desktop tray or Android companion to kill the worker process tree immediately and drop VRAM usage to zero in under a second.",
+        "Stop Now unloads the model immediately. You can pause sharing from the desktop tray or your paired Android phone.",
     },
     quiet: {
       hostBadge: { text: "Quiet Hours", cls: "pill-neutral" },
@@ -144,6 +144,7 @@
     "";
   let osKey = null;
   if (/Android/i.test(ua)) osKey = "android";
+  else if (/iPhone|iPad|iPod/i.test(ua) || (/Mac/i.test(platform) && navigator.maxTouchPoints > 1)) osKey = null;
   else if (/Mac/i.test(platform) || /Macintosh/i.test(ua)) osKey = "macos";
   else if (/Win/i.test(platform) || /Windows/i.test(ua)) osKey = "windows";
   else if (/Linux/i.test(platform) || /Linux/i.test(ua)) osKey = "linux";
@@ -152,6 +153,12 @@
     const card = document.querySelector(`[data-os="${osKey}"]`);
     if (card) {
       card.classList.add("is-recommended");
+      const primary = document.querySelector(".hero .btn-primary");
+      const name = card.querySelector("h3").textContent;
+      primary.textContent = osKey === "android" ? "Get the Android app ↓" : "Download for " + name + " ↓";
+      // Keep architecture choices and first-run instructions visible.
+      card.id = "download-" + osKey;
+      primary.href = "#" + card.id;
       const tag = card.querySelector(".os-tag");
       if (tag) {
         tag.textContent = "Detected";

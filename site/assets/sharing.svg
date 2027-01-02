@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 404" fill="none" stroke="#27232c" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <pattern id="mesh" width="8" height="8" patternUnits="userSpaceOnUse">
+      <circle cx="4" cy="4" r="1.5" fill="#766f82" stroke="none"/>
+    </pattern>
+    <g id="fan">
+      <circle r="42" fill="#181720"/>
+      <circle r="35" stroke="#ffce64" stroke-width="5"/>
+      <g fill="#5a566b" stroke="none">
+        <path id="blade" d="M-5-5Q-23-30 4-29Q3-16 9-6L5 0Z"/>
+        <use href="#blade" transform="rotate(60)"/><use href="#blade" transform="rotate(120)"/>
+        <use href="#blade" transform="rotate(180)"/><use href="#blade" transform="rotate(240)"/>
+        <use href="#blade" transform="rotate(300)"/>
+      </g>
+      <circle r="9" fill="#fff0ce"/>
+    </g>
+    <g id="kernel" fill="#ffedbc" stroke-width="3">
+      <path d="M-9 6A8 8 0 0 1-10-9A10 10 0 0 1 9-8A8 8 0 0 1 9 7Q0 19-9 6Z"/>
+      <path d="M-5 4Q0-4 6 4" stroke="#dd9333"/>
+    </g>
+  </defs>
+  <circle cx="274" cy="204" r="182" fill="#ffdb83" stroke="none"/>
+  <ellipse cx="266" cy="355" rx="240" ry="20" fill="#27232c" opacity=".14" stroke="none"/>
+  <!-- A curved signal path between the two machines -->
+  <path d="M128 237V130C128 38 254 26 301 91" stroke="#fff9e9" stroke-width="13"/>
+  <path d="M128 237V130C128 38 254 26 301 91" stroke-dasharray="4 11"/>
+  <use href="#kernel" transform="translate(144 91) rotate(-23)"/>
+  <use href="#kernel" transform="translate(218 54) rotate(16) scale(1.2)"/>
+  <use href="#kernel" transform="translate(272 68) rotate(44) scale(.8)"/>
+  <!-- Tower -->
+  <path fill="#282630" d="M302 317H455V352H302Z"/>
+  <rect x="263" y="81" width="202" height="257" rx="14" fill="#59566a"/>
+  <rect x="265" y="81" width="190" height="246" rx="13" fill="#fffaeb"/>
+  <path d="M277 84H432Q444 84 444 96V110H277Z" fill="#fff" stroke="none"/>
+  <rect x="284" y="117" width="94" height="188" rx="8" fill="#393744"/>
+  <path d="M299 138H356M299 150H332M299 161H346" stroke="#aeaabd" stroke-width="5"/>
+  <path d="M304 197H368V225H304Z" fill="#e55843"/>
+  <path d="M318 209H348" stroke="#ffedbc"/>
+  <rect x="389" y="81" width="94" height="257" rx="13" fill="#373440"/>
+  <rect x="395" y="89" width="81" height="241" rx="9" fill="url(#mesh)" stroke="none"/>
+  <use href="#fan" transform="translate(436 157) scale(.9)"/>
+  <use href="#fan" transform="translate(436 245) scale(.9)"/>
+  <path d="M419 105H453" stroke="#76e1a3" stroke-width="5"/>
+  <path d="M423 309H449" stroke="#aaa5bd"/>
+  <!-- Laptop -->
+  <path d="M86 341L56 192Q53 177 68 177H282Q294 177 297 190L326 341Z" fill="#535063"/>
+  <path d="M78 341L48 192Q45 177 60 177H274Q286 177 289 190L318 341Z" fill="#2a2833"/>
+  <path d="M64 194H275L300 323H90Z" fill="#fff9eb" stroke="none"/>
+  <path d="M67 198H272L275 214H70Z" fill="#ffdb83" stroke="none"/>
+  <path d="M78 206H79M88 206H89M98 206H99" stroke-width="5"/>
+  <path d="M105 238L118 247L108 256M129 256H145" stroke="#df493e" stroke-width="6"/>
+  <path d="M109 276H180M112 290H164M120 304H202" stroke-width="5" stroke="#6c6476"/>
+  <g transform="translate(236 267) skewX(11)">
+    <use href="#kernel" transform="translate(-18 -12)"/><use href="#kernel" transform="translate(17 -12)"/>
+    <use href="#kernel" transform="translate(0 -25)"/>
+    <path d="M-32-7H32L23 35H-23Z" fill="#fff"/>
+    <path d="M-30-5H-19L-13 33H-22ZM-6-5H6L4 33H-4ZM30-5H19L13 33H22Z" fill="#e94c3c" stroke="none"/>
+  </g>
+  <path d="M77 339H383Q381 359 362 359H97Q80 359 77 339Z" fill="#fff9eb"/>
+  <path d="M199 341L205 348H250L256 341" fill="#9995a4"/>
+  <path d="M41 359H496M509 359H520"/>
+  <g stroke="#dd503b" stroke-width="6">
+    <path d="M46 145L24 132M70 133L60 110M494 74L509 54M509 96L530 92"/>
+  </g>
+  <use href="#kernel" transform="translate(45 321) rotate(-32)"/>
+  <use href="#kernel" transform="translate(493 331) rotate(17) scale(.75)"/>
+</svg>

@@ -3,8 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Popcorn — Zero-VPN P2P GPU sharing that never ruins your game</title>
-  <meta name="description" content="Pool idle GPUs with friends over direct encrypted QUIC with automatic fullscreen game detection, Quiet Hours, instant VRAM eviction, and 1:1 OpenAI endpoints for coding agents.">
+  <title>Popcorn | Share your idle GPU with friends</title>
+  <meta name="description" content="Run AI models on a friend’s idle GPU. Popcorn frees the GPU when a game starts. No VPN or cloud account required.">
+  <link rel="canonical" href="https://petalnet.github.io/popcorn/">
+  <meta property="og:title" content="Popcorn | Share your idle GPU with friends">
+  <meta property="og:description" content="Run local AI together. Get your GPU back when you play.">
+  <meta property="og:url" content="https://petalnet.github.io/popcorn/">
+  <meta property="og:image" content="https://petalnet.github.io/popcorn/assets/share-card.png">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" type="image/svg+xml" href="assets/popcorn.svg">
   <link rel="stylesheet" href="styles.css">
   <script>
@@ -66,34 +72,46 @@
   <main id="main">
     <section class="hero">
       <div class="container hero-inner">
-        <span class="eyebrow">Open Source · Apache-2.0 · Pure Rust + GPUI</span>
-        <h1>Zero-VPN P2P GPU sharing with friends that never ruins your game.</h1>
-        <p class="hero-lead">
-          Pool idle local GPUs across invite-only Collectives without a cloud account, VPN,
-          or hidden router. Automatic fullscreen game detection, weekly Quiet Hours, instant
-          VRAM eviction, and deterministic 1:1 OpenAI endpoints for coding agents.
-        </p>
-        <div class="hero-actions">
-          <a class="btn btn-primary" href="#download">Download Popcorn</a>
-          <a class="btn btn-secondary" href="https://github.com/PetalNet/popcorn">View source on GitHub</a>
+        <div>
+          <span class="eyebrow">Open source · Peer-to-peer AI</span>
+          <h1>Share your idle GPU <em>with friends.</em></h1>
+          <p class="hero-lead">Run AI models on each other’s computers without a VPN or cloud account. When Popcorn detects a fullscreen game, it frees your GPU for you.</p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="#download">Download Popcorn ↓</a>
+            <a class="btn btn-secondary" href="#how-it-works">Try the demo</a>
+          </div>
+          <p class="hero-note"><a href="#download">All platforms</a> · <a href="https://github.com/PetalNet/popcorn">Source on GitHub</a> · Apache 2.0</p>
         </div>
-        <p class="hero-note">
-          macOS, Windows, Linux, and Android companion · Includes <code>llama-server</code> out of the box.
-        </p>
+        <img class="hero-art" src="assets/sharing.svg" width="540" height="404" alt="A laptop sharing a gaming PC’s GPU over a peer connection.">
       </div>
     </section>
 
     <section id="how-it-works" class="section" aria-labelledby="how-heading">
       <div class="container">
         <div class="section-head">
-          <h2 id="how-heading">Your computer always comes first</h2>
-          <p>
-            Try each state below to see how a Popcorn Node guards your VRAM locally, connects peers
-            over direct <code>iroh</code> QUIC, and exposes explicit 1:1 OpenAI endpoints to coding agents.
-          </p>
+          <h2 id="how-heading">What happens when you start a game?</h2>
+          <p>Try the demo. Your gaming PC is running a coding model for a friend’s laptop. Switch scenarios to see how much GPU memory Popcorn uses.</p>
         </div>
 
         <div id="diagram-shell" class="diagram-shell" data-flow="active" data-offscreen="false">
+          <div class="diagram-controls" role="group" aria-label="Simulation scenarios">
+            <button class="mode-btn" type="button" data-scenario="sharing" aria-pressed="true">
+              <span>Idle &amp; sharing</span>
+              <small>Auto mode active</small>
+            </button>
+            <button class="mode-btn" type="button" data-scenario="gaming" aria-pressed="false">
+              <span>Start a game</span>
+              <small>Fullscreen eviction</small>
+            </button>
+            <button class="mode-btn" type="button" data-scenario="stop" aria-pressed="false">
+              <span>Stop Now</span>
+              <small>Manual pause</small>
+            </button>
+            <button class="mode-btn" type="button" data-scenario="quiet" aria-pressed="false">
+              <span>Quiet Hours</span>
+              <small>Weekly schedule</small>
+            </button>
+          </div>
           <div class="diagram-grid">
             <!-- Host Node -->
             <div class="node-card">
@@ -166,27 +184,7 @@ X25519MLKEM768 + ML-DSA-65</div>
           </div>
 
           <div id="diagram-readout" class="diagram-readout" role="status" aria-live="polite">
-            While your PC is idle in Auto mode, your friend calls an explicit 1:1 loopback URL over direct encrypted QUIC. No VPN, no central server, and no hidden router.
-          </div>
-
-          <!-- Controls placed below the visual so mobile thumbs never obscure the diagram -->
-          <div class="diagram-controls" role="group" aria-label="Simulation scenarios">
-            <button class="mode-btn" type="button" data-scenario="sharing" aria-pressed="true">
-              <span>1. Idle &amp; Sharing</span>
-              <small>Auto mode active</small>
-            </button>
-            <button class="mode-btn" type="button" data-scenario="gaming" aria-pressed="false">
-              <span>2. Launch a Game</span>
-              <small>Fullscreen eviction</small>
-            </button>
-            <button class="mode-btn" type="button" data-scenario="stop" aria-pressed="false">
-              <span>3. Stop Now</span>
-              <small>Instant panic kill</small>
-            </button>
-            <button class="mode-btn" type="button" data-scenario="quiet" aria-pressed="false">
-              <span>4. Quiet Hours</span>
-              <small>Weekly schedule</small>
-            </button>
+            Your friend’s editor sends requests to the model on your idle PC over an encrypted connection.
           </div>
         </div>
       </div>
@@ -195,22 +193,24 @@ X25519MLKEM768 + ML-DSA-65</div>
     <section id="preview" class="section" aria-labelledby="preview-heading">
       <div class="container">
         <div class="section-head">
-          <h2 id="preview-heading">Native desktop app, calm controls</h2>
+          <h2 id="preview-heading">See who’s sharing</h2>
           <p>
-            Built in Rust with <code>gpui-kit</code>. Inspect live peer status across your Collectives,
+            Check your group’s computers,
             switch between Auto, Dedicated, and Manual sharing, edit Quiet Hours, or pause from the system tray.
           </p>
         </div>
 
         <figure class="shot-card" style="margin: 0;">
+          <a href="assets/popcorn-desktop-home.png">
           <img
             src="assets/popcorn-desktop-home.png"
             alt="Popcorn desktop Home screen showing Standing by in Auto mode, the Friday Squad Collective with two paired computers, Sharing Mode cards, Quiet Hours controls, and Quick Pause."
             width="1180"
             height="1050"
           >
+          </a>
           <figcaption class="shot-caption">
-            Real capture of <code>popcorn-desktop</code> v0.1.11 paired with a second live <code>popcorn-node</code> over <code>iroh</code>.
+            Two computers paired in Popcorn. Select the screenshot to see it at full size.
           </figcaption>
         </figure>
       </div>
@@ -219,12 +219,12 @@ X25519MLKEM768 + ML-DSA-65</div>
     <section class="section" aria-labelledby="pillars-heading">
       <div class="container">
         <div class="section-head">
-          <h2 id="pillars-heading">Built for real home hardware and coding agents</h2>
+          <h2 id="pillars-heading">From your PC to a friend’s editor</h2>
         </div>
 
         <div class="grid-2">
           <article class="card">
-            <h3>Host-first preemption</h3>
+            <h3>You decide when to share</h3>
             <p>
               Every Compute Target runs under <strong>Auto</strong>, <strong>Dedicated</strong>, or
               <strong>Manual</strong> rules enforced locally on your Node. Fullscreen game detection,
@@ -233,11 +233,10 @@ X25519MLKEM768 + ML-DSA-65</div>
           </article>
 
           <article class="card">
-            <h3>146-byte QR invites, zero VPN</h3>
+            <h3>Invite friends with a QR code</h3>
             <p>
-              Invite friends to an invite-only Collective with a single-use expiring 146-byte QR Invite
-              Ticket. Nodes connect directly over <a href="https://github.com/n0-computer/iroh">iroh</a>
-              QUIC with LAN discovery and relay fallback — no port forwarding or central router.
+              Start a private group called a Collective. Each invite expires and works just once. Nodes connect directly over <a href="https://github.com/n0-computer/iroh">iroh</a>
+              QUIC with LAN discovery and relay fallback. No port forwarding needed.
             </p>
           </article>
 
@@ -269,7 +268,7 @@ X25519MLKEM768 + ML-DSA-65</div>
           <h2 id="download-heading">Download Popcorn</h2>
           <p>
             Every desktop bundle includes the Popcorn desktop app (<code>popcorn-desktop</code>), the
-            background Node daemon (<code>popcorn-node</code>), and the CLI (<code>popcorn</code>).
+            background Node daemon (<code>popcorn-node</code>), and the CLI (<code>popcorn</code>). For a custom CUDA or ROCm build, set <code>POPCORN_LLAMA_SERVER</code> to your server binary.
           </p>
         </div>
 
@@ -281,7 +280,7 @@ X25519MLKEM768 + ML-DSA-65</div>
             </div>
             <div class="dl-list">
               <a class="dl-link" href="https://github.com/PetalNet/popcorn/releases/latest/download/Popcorn-macos-arm64.dmg">
-                <span>Apple Silicon (M1–M4)</span>
+                <span>Apple Silicon</span>
                 <span>.dmg ↓</span>
               </a>
               <a class="dl-link" href="https://github.com/PetalNet/popcorn/releases/latest/download/Popcorn-macos-x86_64.dmg">
@@ -302,11 +301,11 @@ X25519MLKEM768 + ML-DSA-65</div>
             </div>
             <div class="dl-list">
               <a class="dl-link" href="https://github.com/PetalNet/popcorn/releases/latest/download/Popcorn-windows-x64.msi">
-                <span>Per-user Installer (Start Menu)</span>
+                <span>Windows installer</span>
                 <span>.msi ↓</span>
               </a>
               <a class="dl-link" href="https://github.com/PetalNet/popcorn/releases/latest/download/Popcorn-windows-x64.zip">
-                <span>Portable Archive</span>
+                <span>Portable ZIP</span>
                 <span>.zip ↓</span>
               </a>
             </div>
@@ -355,7 +354,7 @@ X25519MLKEM768 + ML-DSA-65</div>
                 height="84"
                 loading="lazy"
               >
-              <div class="dl-list" style="flex: 1;">
+              <div class="dl-list">
                 <a class="dl-link" href="https://fdroid.link/#https://fdroid.petalcat.dev/repo?fingerprint=F87F8ABA330DB2A495A524B217A5CDDB1EF7F37B7CE2032C599CD731D0D23872">
                   <span>Add F-Droid Repo</span>
                   <span>Auto-updates →</span>
@@ -376,17 +375,16 @@ X25519MLKEM768 + ML-DSA-65</div>
               >Copy</button>
             </div>
             <p class="dl-note">
-              Companion admin app for remote Pause, Stop Now, Quiet Hours, and Collective visibility. Never serves inference.
+              On your computer, open Settings → Pair a phone. Scan the code in the Android app and approve on desktop to control sharing remotely.
             </p>
           </div>
         </div>
 
         <div class="verify-box">
-          <strong>Verify releases:</strong> Checksums are published in
+          <strong>Verify releases.</strong> Find checksums in
           <a href="https://github.com/PetalNet/popcorn/releases/latest/download/SHA256SUMS.txt">SHA256SUMS.txt</a>
           alongside GitHub build provenance attestations. Desktop builds are not yet Apple-notarized or
-          Authenticode-signed — on macOS, drag <code>Popcorn.app</code> to <code>/Applications</code> and run
-          <code>xattr -dr com.apple.quarantine /Applications/Popcorn.app</code> before first launch.
+          Authenticode-signed. On macOS, move Popcorn to Applications. If macOS blocks it, review the app in System Settings → Privacy &amp; Security.
         </div>
       </div>
     </section>
@@ -394,10 +392,9 @@ X25519MLKEM768 + ML-DSA-65</div>
     <section id="security" class="section" aria-labelledby="security-heading">
       <div class="container">
         <div class="section-head">
-          <h2 id="security-heading">Cryptography, privacy, and honest status</h2>
+          <h2 id="security-heading">Who can see your prompts?</h2>
           <p>
-            Popcorn is designed for small, invite-only groups of people you know — with modern
-            post-quantum primitives and transparent trade-offs.
+            The computer running your model processes your prompts. Only share with people you trust.
           </p>
         </div>
 
