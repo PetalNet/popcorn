@@ -2,7 +2,7 @@
 
 Research snapshot · 2026-12-31 · Phase 1
 
-[Ticket 03](../../.scratch/popcorn-spec/issues/03-research-inference-runtime-and-vram-preemption.md) · [Popcorn glossary](../../CONTEXT.md) · [Architecture constraints](../../.scratch/popcorn-spec/map.md)
+Ticket 03 · [Popcorn glossary](../CONTEXT.md) · Architecture constraints
 
 ## Recommendation
 

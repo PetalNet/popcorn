@@ -39,11 +39,35 @@ for key in CFBundleVersion CFBundleShortVersionString; do
 done
 mkdir -p "$app/Contents/Resources"
 cp "$pkg/macos/ai.popcorn.node.plist" "$app/Contents/Resources/"
+cp "$pkg/macos/Popcorn.icns" "$app/Contents/Resources/"
+if [[ -n ${LLAMA_DIR:-} ]]; then
+    [[ -f "$LLAMA_DIR/llama-server" ]] || { echo "Missing llama-server in $LLAMA_DIR" >&2; exit 2; }
+    shopt -s nullglob
+    cp -a "$LLAMA_DIR/llama-server" "$bin/"
+    chmod 755 "$bin/llama-server"
+    for lib in "$LLAMA_DIR"/lib*.dylib; do
+        cp -a "$lib" "$bin/"
+    done
+    shopt -u nullglob
+    if [[ -f "$LLAMA_DIR/LICENSE-llama.cpp" ]]; then
+        cp -f "$LLAMA_DIR/LICENSE-llama.cpp" "$app/Contents/Resources/"
+    fi
+fi
 ln -s /Applications "$work/image/Applications"
-# Sign nested executables first. An ad hoc signature supports local arm64 builds.
+# Sign nested libraries and executables first. An ad hoc signature supports local arm64 builds.
 sign=(--force --sign "${APPLE_SIGNING_IDENTITY:--}")
 if [[ -n ${APPLE_SIGNING_IDENTITY:-} ]]; then
     sign+=(--timestamp --options runtime)
+fi
+shopt -s nullglob
+for lib in "$bin"/lib*.dylib; do
+    if [[ ! -L "$lib" ]]; then
+        codesign "${sign[@]}" "$lib"
+    fi
+done
+shopt -u nullglob
+if [[ -f "$bin/llama-server" ]]; then
+    codesign "${sign[@]}" "$bin/llama-server"
 fi
 codesign "${sign[@]}" "$bin/popcorn-node"
 codesign "${sign[@]}" "$bin/popcorn"

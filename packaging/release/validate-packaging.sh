@@ -1,21 +1,23 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-for script in build-common.sh {linux,macos,release}/*.sh; do
+for script in build-common.sh fetch-llama.sh {linux,macos,release}/*.sh; do
     bash -n "$script"
     case $script in
-        */build-*|release/*) test -x "$script" || { echo "Not executable: $script" >&2; exit 1; } ;;
+        fetch-llama.sh|*/build-*|release/*) test -x "$script" || { echo "Not executable: $script" >&2; exit 1; } ;;
     esac
 done
 if [[ $(uname -s) == Darwin ]]; then
     plutil -lint macos/*.plist
 fi
 if command -v pwsh >/dev/null; then
-    pwsh -NoProfile -NonInteractive -Command '
-        $errors = $null
-        $null = [System.Management.Automation.Language.Parser]::ParseFile(
-            (Resolve-Path windows/build-msi.ps1).Path, [ref]$null, [ref]$errors)
-        if ($errors) { $errors; exit 1 }'
+    for ps in windows/build-msi.ps1 windows/build-zip.ps1; do
+        pwsh -NoProfile -NonInteractive -Command "
+            \$errors = \$null
+            \$null = [System.Management.Automation.Language.Parser]::ParseFile(
+                (Resolve-Path '$ps').Path, [ref]\$null, [ref]\$errors)
+            if (\$errors) { \$errors; exit 1 }"
+    done
 else
     echo 'PowerShell parser unavailable. Run on Windows with pwsh for native syntax validation.'
 fi
@@ -46,8 +48,12 @@ def config(path):
 info = plistlib.loads(Path("macos/Info.plist").read_bytes())
 agent = plistlib.loads(Path("macos/ai.popcorn.node.plist").read_bytes())
 check(info["CFBundleIdentifier"] == "ai.popcorn.desktop" and info["LSUIElement"] is False
-      and info["CFBundleExecutable"] == "popcorn-desktop" and info["NSBonjourServices"]
+      and info["CFBundleExecutable"] == "popcorn-desktop"
+      and info["CFBundleIconFile"] == "Popcorn"
+      and info["NSBonjourServices"]
       and info["NSLocalNetworkUsageDescription"], "bundle metadata")
+check(Path("macos/Popcorn.icns").read_bytes().startswith(b"icns"), "macOS icon")
+check(Path("windows/popcorn.ico").read_bytes().startswith(b"\x00\x00\x01\x00"), "Windows icon")
 check(agent["LimitLoadToSessionType"] == "Aqua" and agent["KeepAlive"] is True
       and agent["RunAtLoad"] is True and agent["Label"] == "ai.popcorn.node"
       and agent["ProgramArguments"] == ["/Applications/Popcorn.app/Contents/MacOS/popcorn-node"]
@@ -59,7 +65,9 @@ ns = {"": "http://wixtoolset.org/schemas/v4/wxs"}
 package = wix.find("Package", ns)
 check(package.get("Scope") == "perUser" and package.find(".//ServiceInstall", ns) is None, "MSI scope")
 check({e.get("Id") for e in package.findall(".//File", ns)} == {"DesktopExe","NodeExe","CliExe"}
-      and package.find(".//Shortcut", ns).get("Directory") == "ProgramMenuFolder", "MSI payload")
+      and package.find(".//Shortcut", ns).get("Directory") == "ProgramMenuFolder"
+      and package.find(".//Shortcut", ns).get("Icon") == "PopcornIcon"
+      and package.find(".//Icon[@Id='PopcornIcon']", ns) is not None, "MSI payload")
 run = package.find(".//RegistryValue[@Name='PopcornNode']", ns)
 check(run.get("Root") == "HKCU" and run.get("Value") == '"[#NodeExe]"'
       and run.get("Key") == r"Software\Microsoft\Windows\CurrentVersion\Run", "Run key")

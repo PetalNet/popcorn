@@ -536,7 +536,7 @@ mod tests {
             collective_id: CollectiveId([1u8; 32]),
             role,
             provider_alias: "billy-4090".to_string(),
-            consumer_alias: "parker-mac".to_string(),
+            consumer_alias: "alice-mac".to_string(),
             target_id: ComputeTargetId::new("cuda-0"),
             model_id: "qwen2.5-coder-32b".to_string(),
             model_revision: ModelRevisionId::new("rev-1"),

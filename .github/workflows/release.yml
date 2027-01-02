@@ -1,0 +1,423 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish (e.g. v0.1.11; defaults to Cargo.toml version)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: 3.50.1
+  LLAMA_CPP_TAG: b13895
+  CARGO_TERM_COLOR: always
+
+defaults:
+  run:
+    shell: bash -eo pipefail {0}
+
+jobs:
+  prepare:
+    name: Prepare release metadata
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      epoch: ${{ steps.meta.outputs.epoch }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - id: meta
+        run: |
+          if [[ -n "${{ inputs.tag }}" ]]; then
+            tag="${{ inputs.tag }}"
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            tag="${GITHUB_REF#refs/tags/}"
+          else
+            ver=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["workspace"]["package"]["version"])')
+            tag="v${ver}"
+          fi
+          version="${tag#v}"
+          if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "Invalid release version: $version (from tag $tag)" >&2
+            exit 1
+          fi
+          cargo_ver=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["workspace"]["package"]["version"])')
+          if [[ "$cargo_ver" != "$version" ]]; then
+            echo "Tag version $version does not match Cargo.toml workspace version $cargo_ver" >&2
+            exit 1
+          fi
+          epoch=$(git log -1 --format=%ct)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "epoch=$epoch" >> "$GITHUB_OUTPUT"
+          echo "Preparing release $tag (version=$version, epoch=$epoch)"
+
+  macos-arm64:
+    name: macOS arm64 (.dmg)
+    needs: prepare
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          targets: aarch64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-macos-arm64
+
+      - name: Fetch pinned llama-server (macOS arm64 Metal)
+        run: packaging/fetch-llama.sh macos-arm64 "$RUNNER_TEMP/llama" "$LLAMA_CPP_TAG"
+
+      - name: Build Popcorn DMG (arm64)
+        env:
+          LLAMA_DIR: ${{ runner.temp }}/llama
+          SOURCE_DATE_EPOCH: ${{ needs.prepare.outputs.epoch }}
+        run: |
+          packaging/macos/build-dmg.sh "${{ needs.prepare.outputs.version }}" arm64
+          mkdir -p "$RUNNER_TEMP/out"
+          cp "packaging/dist/Popcorn-${{ needs.prepare.outputs.version }}-arm64.dmg" \
+             "$RUNNER_TEMP/out/Popcorn-macos-arm64.dmg"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos-arm64
+          path: ${{ runner.temp }}/out/Popcorn-macos-arm64.dmg
+          if-no-files-found: error
+
+  macos-x86_64:
+    name: macOS x86_64 (.dmg)
+    needs: prepare
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          targets: x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-macos-x86_64
+
+      - name: Build Popcorn DMG (x86_64)
+        env:
+          SOURCE_DATE_EPOCH: ${{ needs.prepare.outputs.epoch }}
+        run: |
+          packaging/macos/build-dmg.sh "${{ needs.prepare.outputs.version }}" x86_64
+          mkdir -p "$RUNNER_TEMP/out"
+          cp "packaging/dist/Popcorn-${{ needs.prepare.outputs.version }}-x86_64.dmg" \
+             "$RUNNER_TEMP/out/Popcorn-macos-x86_64.dmg"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos-x86_64
+          path: ${{ runner.temp }}/out/Popcorn-macos-x86_64.dmg
+          if-no-files-found: error
+
+  windows-x64:
+    name: Windows x64 (.zip & .msi)
+    needs: prepare
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-windows-x64
+
+      - name: Install WiX Toolset
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          Add-Content -Path $env:GITHUB_PATH -Value "$env:USERPROFILE\.dotnet\tools"
+
+      - name: Build release binaries
+        shell: pwsh
+        run: |
+          cargo build --locked --release --target x86_64-pc-windows-msvc `
+            --bin popcorn-desktop --bin popcorn-node --bin popcorn
+
+      - name: Fetch pinned llama-server (Windows x64 Vulkan)
+        shell: bash
+        run: packaging/fetch-llama.sh windows-x64 "$RUNNER_TEMP/llama" "$LLAMA_CPP_TAG"
+
+      - name: Package portable ZIP and per-user MSI
+        shell: pwsh
+        env:
+          BIN_DIR: ${{ github.workspace }}\target\x86_64-pc-windows-msvc\release
+          LLAMA_DIR: ${{ runner.temp }}\llama
+        run: |
+          $ver = "${{ needs.prepare.outputs.version }}"
+          ./packaging/windows/build-zip.ps1 -Version $ver
+          ./packaging/windows/build-msi.ps1 -Version $ver
+          $out = Join-Path $env:RUNNER_TEMP 'out'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          Copy-Item -LiteralPath "packaging\dist\Popcorn-$ver-windows-x64.zip" -Destination (Join-Path $out 'Popcorn-windows-x64.zip') -Force
+          Copy-Item -LiteralPath "packaging\dist\Popcorn-$ver-x64.msi" -Destination (Join-Path $out 'Popcorn-windows-x64.msi') -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-x64
+          path: |
+            ${{ runner.temp }}/out/Popcorn-windows-x64.zip
+            ${{ runner.temp }}/out/Popcorn-windows-x64.msi
+          if-no-files-found: error
+
+  linux-x64:
+    name: Linux x64 (.AppImage & .deb)
+    needs: prepare
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Linux build and packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake pkg-config dpkg-dev fakeroot file fuse libfuse2 \
+            libfontconfig1-dev libfreetype6-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev \
+            libxcb1-dev libxcb-shape0-dev libxcb-xfixes0-dev libxcb-render0-dev \
+            libwayland-dev libvulkan-dev libssl-dev
+
+      - uses: dtolnay/rust-toolchain@master
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-linux-x64
+
+      - name: Build release binaries
+        run: |
+          cargo build --locked --release \
+            --bin popcorn-desktop --bin popcorn-node --bin popcorn
+
+      - name: Fetch pinned llama-server (Linux x64 Vulkan)
+        run: packaging/fetch-llama.sh linux-x64 "$RUNNER_TEMP/llama" "$LLAMA_CPP_TAG"
+
+      - name: Install appimagetool
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/appimagetool" \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x "$RUNNER_TEMP/appimagetool"
+          mkdir -p "$RUNNER_TEMP/bin"
+          ln -sf "$RUNNER_TEMP/appimagetool" "$RUNNER_TEMP/bin/appimagetool"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Build AppImage and Debian package
+        env:
+          BIN_DIR: ${{ github.workspace }}/target/release
+          LLAMA_DIR: ${{ runner.temp }}/llama
+          SOURCE_DATE_EPOCH: ${{ needs.prepare.outputs.epoch }}
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          ver="${{ needs.prepare.outputs.version }}"
+          packaging/linux/build-appimage.sh "$ver"
+          packaging/linux/build-deb.sh "$ver"
+          mkdir -p "$RUNNER_TEMP/out"
+          cp "packaging/dist/Popcorn-${ver}-x86_64.AppImage" "$RUNNER_TEMP/out/Popcorn-linux-x86_64.AppImage"
+          cp "packaging/dist/popcorn_${ver}_amd64.deb" "$RUNNER_TEMP/out/popcorn-linux-amd64.deb"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux-x64
+          path: |
+            ${{ runner.temp }}/out/Popcorn-linux-x86_64.AppImage
+            ${{ runner.temp }}/out/popcorn-linux-amd64.deb
+          if-no-files-found: error
+
+  linux-arm64:
+    name: Linux arm64 (.deb)
+    needs: prepare
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Linux build and packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake pkg-config dpkg-dev fakeroot file \
+            libfontconfig1-dev libfreetype6-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev \
+            libxcb1-dev libxcb-shape0-dev libxcb-xfixes0-dev libxcb-render0-dev \
+            libwayland-dev libvulkan-dev libssl-dev
+
+      - uses: dtolnay/rust-toolchain@master
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-linux-arm64
+
+      - name: Build release binaries
+        run: |
+          cargo build --locked --release \
+            --bin popcorn-desktop --bin popcorn-node --bin popcorn
+
+      - name: Fetch pinned llama-server (Linux arm64 Vulkan)
+        run: packaging/fetch-llama.sh linux-arm64 "$RUNNER_TEMP/llama" "$LLAMA_CPP_TAG"
+
+      - name: Build Debian package (arm64)
+        env:
+          BIN_DIR: ${{ github.workspace }}/target/release
+          LLAMA_DIR: ${{ runner.temp }}/llama
+          SOURCE_DATE_EPOCH: ${{ needs.prepare.outputs.epoch }}
+        run: |
+          ver="${{ needs.prepare.outputs.version }}"
+          packaging/linux/build-deb.sh "$ver"
+          mkdir -p "$RUNNER_TEMP/out"
+          cp "packaging/dist/popcorn_${ver}_arm64.deb" "$RUNNER_TEMP/out/popcorn-linux-arm64.deb"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux-arm64
+          path: ${{ runner.temp }}/out/popcorn-linux-arm64.deb
+          if-no-files-found: error
+
+  android-arm64:
+    name: Android arm64 (.apk)
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-android-arm64
+
+      - name: Install cargo-ndk
+        run: cargo install --locked cargo-ndk
+
+      - name: Build release-signed APK (arm64)
+        working-directory: mobile
+        env:
+          KEYSTORE_B64: ${{ secrets.POPCORN_ANDROID_KEYSTORE_B64 }}
+          POPCORN_KEYSTORE_PASSWORD: ${{ secrets.POPCORN_ANDROID_KEYSTORE_PASSWORD }}
+          POPCORN_KEY_ALIAS: ${{ secrets.POPCORN_ANDROID_KEY_ALIAS }}
+          POPCORN_KEY_PASSWORD: ${{ secrets.POPCORN_ANDROID_KEY_PASSWORD }}
+        run: |
+          umask 077
+          ks=""
+          cleanup() { [[ -n "$ks" ]] && rm -f "$ks"; }
+          trap cleanup EXIT
+          if [[ -n "$KEYSTORE_B64" ]]; then
+            ks=$(mktemp "$RUNNER_TEMP/popcorn-release.XXXXXX.jks")
+            printf '%s' "$KEYSTORE_B64" | base64 -d > "$ks"
+            export POPCORN_KEYSTORE="$ks"
+          fi
+          flutter pub get
+          flutter build apk --release --target-platform android-arm64
+          apk="build/app/outputs/flutter-apk/app-release.apk"
+          apksigner=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner -print | sort -V | tail -n 1)
+          if [[ -n "$apksigner" ]]; then
+            "$apksigner" verify --print-certs "$apk"
+          fi
+          mkdir -p "$RUNNER_TEMP/out"
+          cp "$apk" "$RUNNER_TEMP/out/Popcorn-android-arm64.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-android-arm64
+          path: ${{ runner.temp }}/out/Popcorn-android-arm64.apk
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: [prepare, macos-arm64, macos-x86_64, windows-x64, linux-x64, linux-arm64, android-arm64]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/artifacts
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        working-directory: ${{ runner.temp }}/artifacts
+        run: |
+          ls -lh
+          sha256sum \
+            Popcorn-macos-arm64.dmg \
+            Popcorn-macos-x86_64.dmg \
+            Popcorn-windows-x64.zip \
+            Popcorn-windows-x64.msi \
+            Popcorn-linux-x86_64.AppImage \
+            popcorn-linux-amd64.deb \
+            popcorn-linux-arm64.deb \
+            Popcorn-android-arm64.apk \
+            > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: ${{ runner.temp }}/artifacts/*
+
+      - name: Create or update GitHub Release
+        working-directory: ${{ runner.temp }}/artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber ./*
+          else
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" \
+              --title "Popcorn $TAG" \
+              --generate-notes \
+              ./*
+          fi

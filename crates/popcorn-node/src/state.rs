@@ -759,10 +759,13 @@ fn detect_llama_devices(config: &NodeConfig) -> Vec<String> {
                 .ok()
                 .and_then(|p| p.parent().map(|d| d.join(&exe)))
                 .filter(|p| p.is_file());
+            let linux_lib = PathBuf::from("/usr/lib/popcorn").join(&exe);
             let brew = PathBuf::from("/opt/homebrew/bin").join(&exe);
             if let Some(p) = sibling {
                 p
-            } else if brew.is_file() {
+            } else if cfg!(target_os = "linux") && linux_lib.is_file() {
+                linux_lib
+            } else if cfg!(target_os = "macos") && brew.is_file() {
                 brew
             } else {
                 PathBuf::from(exe)

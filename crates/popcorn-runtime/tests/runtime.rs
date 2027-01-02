@@ -518,8 +518,8 @@ async fn stream_policy_checks_both_directions() {
 async fn cold_timeout() {
     let mut c = config(ChatCompletions);
     c.cold_timeout = Duration::from_millis(50);
-    c.binary = Some("/bin/sleep".into());
-    c.command_args = Some(vec!["20".into()]);
+    c.binary = Some("/bin/sh".into());
+    c.command_args = Some(vec!["-c".into(), "sleep 20".into()]);
     let w = admitting(c);
     assert_eq!(
         w.start().await.unwrap_err().code(),

@@ -1,8 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../bridge/popcorn_bridge.dart';
 import '../models/popcorn_models.dart';
 import '../theme/popcorn_theme.dart';
-export 'package:flutter/material.dart';
+export 'package:material_ui/material_ui.dart';
 export '../models/popcorn_models.dart';
 export '../theme/popcorn_theme.dart';
 export 'glyph.dart';

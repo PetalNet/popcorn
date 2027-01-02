@@ -2,7 +2,7 @@
 
 **Research date** 2026-12-31 · **Scope** Phase 1 · **Status** Recommendation for prototype
 
-[Ticket 05](../../.scratch/popcorn-spec/issues/05-research-harness-mcp-and-openai-surface.md) · [Popcorn glossary](../../CONTEXT.md) · [Architecture constraints](../../.scratch/popcorn-spec/map.md) · [Availability evidence](01-serverless-state-and-history.md)
+Ticket 05 · [Popcorn glossary](../CONTEXT.md) · Architecture constraints · [Availability evidence](01-serverless-state-and-history.md)
 
 This review uses official documentation and source code. Branch references describe the inspected implementation. The examples propose a Popcorn contract. Installed versions, latency and concurrency limits require runtime tests.
 
@@ -49,7 +49,7 @@ Use one local listener with **distinct, immutable base paths**. The local Node a
 | home | desk | gpu0 | coder-8b | a7 | `http://127.0.0.1:7410/e/a7/v1` |
 | home | mini | gpu0 | coder-8b | b2 | `http://127.0.0.1:7410/e/b2/v1` |
 
-The registry binds the ID to the full tuple and model revision. A changed binding gets a new ID. The same model on another Compute Target or in another Collective gets a separate path. Bind loopback only, authenticate the local caller and authorize the tunnel against the serving Node's current Collective policy. Keep the local credential separate from any frontier provider key. Reject unknown IDs, model mismatches and withdrawn access before generation. These are proposed Popcorn rules. [Architecture constraints](../../.scratch/popcorn-spec/map.md) · [Availability evidence](01-serverless-state-and-history.md)
+The registry binds the ID to the full tuple and model revision. A changed binding gets a new ID. The same model on another Compute Target or in another Collective gets a separate path. Bind loopback only, authenticate the local caller and authorize the tunnel against the serving Node's current Collective policy. Keep the local credential separate from any frontier provider key. Reject unknown IDs, model mismatches and withdrawn access before generation. These are proposed Popcorn rules. Architecture constraints · [Availability evidence](01-serverless-state-and-history.md)
 
 **Wire contract.** The OpenAI create operation takes a model and conversation messages. The SDK appends `/chat/completions` to its base URL. A regular response carries choices with messages and finish reasons. With `stream: true`, server-sent events carry choice deltas. A final usage chunk can have empty choices and may be missing after interruption. [Create Chat Completion](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create) · [Streaming events](https://developers.openai.com/api/reference/resources/chat/subresources/completions/streaming-events/) · [Python request path](https://github.com/openai/openai-python/blob/main/src/openai/resources/chat/completions/completions.py)
 
