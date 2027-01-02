@@ -46,13 +46,24 @@ try {
             '    <ComponentGroup Id="LlamaRuntime" Directory="INSTALLFOLDER">'
         )
         $idx = 0
-        foreach ($f in $files) {
-            $idx++
-            $escaped = [System.Security.SecurityElement]::Escape($f.FullName)
-            $lines += "      <Component Id=`"LlamaFile$idx`" Guid=`"*`">"
-            $lines += "        <File Id=`"LlamaBin$idx`" Source=`"$escaped`" />"
-            $lines += "        <RegistryValue Root=`"HKCU`" Key=`"Software\Popcorn\Llama`" Name=`"f$idx`" Type=`"integer`" Value=`"1`" KeyPath=`"yes`" />"
-            $lines += "      </Component>"
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        try {
+            foreach ($f in $files) {
+                $idx++
+                $hash = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes("popcorn-llama:" + $f.Name.ToLowerInvariant()))
+                $guidBytes = New-Object byte[] 16
+                [Array]::Copy($hash, $guidBytes, 16)
+                $guidBytes[7] = ($guidBytes[7] -band 0x0F) -bor 0x50
+                $guidBytes[8] = ($guidBytes[8] -band 0x3F) -bor 0x80
+                $compGuid = ([guid]::new($guidBytes)).ToString().ToUpperInvariant()
+                $escaped = [System.Security.SecurityElement]::Escape($f.FullName)
+                $lines += "      <Component Id=`"LlamaFile$idx`" Guid=`"$compGuid`">"
+                $lines += "        <File Id=`"LlamaBin$idx`" Source=`"$escaped`" />"
+                $lines += "        <RegistryValue Root=`"HKCU`" Key=`"Software\Popcorn\Llama`" Name=`"f$idx`" Type=`"integer`" Value=`"1`" KeyPath=`"yes`" />"
+                $lines += "      </Component>"
+            }
+        } finally {
+            $sha.Dispose()
         }
         $lines += '    </ComponentGroup>'
         $lines += '  </Fragment>'
