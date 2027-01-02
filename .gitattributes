@@ -1,0 +1,16 @@
+# Generated code: GitHub collapses it in diffs and leaves it out of the
+# language stats.
+
+# flutter_rust_bridge_codegen (mobile/flutter_rust_bridge.yaml)
+mobile/lib/src/rust/** linguist-generated=true
+crates/popcorn-mobile-ffi/src/frb_generated*.rs linguist-generated=true
+
+# Generated Dart files
+*.g.dart linguist-generated=true
+*.freezed.dart linguist-generated=true
+
+# Binary assets
+*.icns binary
+*.ico binary
+*.png binary
+*.ttf binary

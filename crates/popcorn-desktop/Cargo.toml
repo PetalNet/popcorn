@@ -27,3 +27,6 @@ tracing-subscriber.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 tray-icon = { version = "0.29.0", default-features = false, features = ["ksni"] }
+
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3.0.12"

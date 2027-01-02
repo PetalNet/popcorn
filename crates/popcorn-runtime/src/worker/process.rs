@@ -15,10 +15,17 @@ impl WorkerConfig {
         let sibling_dir = std::env::current_exe()
             .ok()
             .and_then(|p| p.parent().map(std::path::Path::to_path_buf));
+        let system_dirs: &[&str] = if cfg!(target_os = "linux") {
+            &["/usr/lib/popcorn"]
+        } else if cfg!(target_os = "macos") {
+            &["/opt/homebrew/bin"]
+        } else {
+            &[]
+        };
         sibling_dir
             .into_iter()
+            .chain(system_dirs.iter().map(PathBuf::from))
             .chain(self.managed_dir.iter().cloned())
-            .chain([PathBuf::from("/opt/homebrew/bin")])
             .chain(std::env::split_paths(
                 &std::env::var_os("PATH").unwrap_or_default(),
             ))

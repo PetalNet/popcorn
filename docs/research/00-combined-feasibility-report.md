@@ -1,7 +1,7 @@
 # Popcorn · Combined Feasibility & Prior-Art Research Report
 
 **Date:** 2026-12-31 · **Scope:** Phase 1 MVP Architecture, Phase 2/3 Seams, & Prior-Art Synthesis  
-**Status:** Feasibility validated for prototyping · **Canonical Glossary:** [CONTEXT.md](../../CONTEXT.md) · **Wayfinder Map:** [map.md](../../.scratch/popcorn-spec/map.md)
+**Status:** Feasibility validated for prototyping · **Canonical Glossary:** [CONTEXT.md](../CONTEXT.md) · **Wayfinder Map:** map.md
 
 > [!IMPORTANT]
 > This document synthesizes all eight primary-source research investigations conducted for **Popcorn** ([01](01-serverless-state-and-history.md), [02](02-p2p-nat-and-inference-transport.md), [03](03-inference-runtime-and-vram-preemption.md), [04](04-idle-detection-and-desktop-ui.md), [05](05-harness-mcp-and-openai-surface.md), [16 · Cocore](16-cocore-prior-art.md), [17 · Pooled](17-pooled-prior-art.md), and [18 · Post-Quantum Cryptography](18-pqc-transport-identity-and-storage.md)). Every technical claim traces back to official docs, RFCs, crate manifests, and pinned upstream commits in those reports.
@@ -182,11 +182,11 @@ Before freezing v0.1 defaults in the final specification, our research identifie
 
 ## 7. Next Step: Unblocked Wayfinder Frontier
 
-All 7 research tickets are now closed on [map.md](../../.scratch/popcorn-spec/map.md). The next phase moves to one-per-session `grilling` tickets to lock product & protocol decisions on top of this research:
+All 7 research tickets are now closed on map.md. The next phase moves to one-per-session `grilling` tickets to lock product & protocol decisions on top of this research:
 
-1. **[Define Member identity, multi-Collective membership, invitations, and key lifecycle](../../.scratch/popcorn-spec/issues/06-grilling-identity-collectives-and-trust.md)** — Resolve roster governance (majority vs deadlock recovery), revocation lease windows, multi-Node key delegation, and Collective priority rules.
-2. **[Design user-first scheduling, Quiet Hours, idle/game detection, and VRAM preemption](../../.scratch/popcorn-spec/issues/08-grilling-node-scheduling-vram-and-preemption.md)** — Lock the availability state machine, grace-period vs hard-abort rules, multi-Compute-Target independence, and disk quota enforcement.
-3. **[Design the non-routed 1:1 OpenAI endpoint model, CLI, and MCP contract](../../.scratch/popcorn-spec/issues/09-grilling-direct-endpoints-and-harness-contract.md)** — Lock binding URLs/IDs, exact `popcorn_availability` / `popcorn_chat` schemas, capability canary exposure, and cold-model load semantics.
+1. **Define Member identity, multi-Collective membership, invitations, and key lifecycle** — Resolve roster governance (majority vs deadlock recovery), revocation lease windows, multi-Node key delegation, and Collective priority rules.
+2. **Design user-first scheduling, Quiet Hours, idle/game detection, and VRAM preemption** — Lock the availability state machine, grace-period vs hard-abort rules, multi-Compute-Target independence, and disk quota enforcement.
+3. **Design the non-routed 1:1 OpenAI endpoint model, CLI, and MCP contract** — Lock binding URLs/IDs, exact `popcorn_availability` / `popcorn_chat` schemas, capability canary exposure, and cold-model load semantics.
 
 ### Index of Individual Primary-Source Reports
 - [01 · Serverless state, membership and availability history](01-serverless-state-and-history.md)

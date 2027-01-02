@@ -4,7 +4,7 @@
 
 Run the Rust Node in the Member’s graphical session. Keep availability policy, activity probes and preemption in the Node. Use a small native tray with an on-demand browser UI. Require affirmative idle evidence before lending a Compute Target, stop on renewed input, and use fullscreen, gaming, GPU pressure and power as independent reasons to pause. When a required signal disappears, suspend automatic sharing.
 
-A Member controls the Node across all its Collectives. Quiet Hours and a manual pause override every Collective priority. The Node publishes availability and enforces it locally even if a Harness has stale information. The Harness still chooses the exact Node and model. See [Popcorn’s glossary](../../CONTEXT.md) and [Phase 1 constraints](../../.scratch/popcorn-spec/map.md).
+A Member controls the Node across all its Collectives. Quiet Hours and a manual pause override every Collective priority. The Node publishes availability and enforces it locally even if a Harness has stale information. The Harness still chooses the exact Node and model. See [Popcorn’s glossary](../CONTEXT.md) and Phase 1 constraints.
 
 ## OS API matrix
 
@@ -66,7 +66,7 @@ The following are proposed Phase 1 rules and test conditions.
 
 ## Desktop UI and tray
 
-**Start with a separate, optional `tray-icon` helper and an on-demand local web UI.** Keep the Node independently supervised. Put status, the reason sharing is paused, Pause, Resume and Open Popcorn in the menu. Let the Node apply the Member’s rules and acknowledge each change. Expire the web session after inactivity. Quit Tray should end the helper, and stopping the Node should be a separate explicit action. Give Members a launcher for settings on desktops without a tray. This design keeps a window renderer out of the resident Node and lets us measure the cost of the tray independently. [Popcorn vocabulary](../../CONTEXT.md) · [tray-icon platform requirements](https://github.com/tauri-apps/tray-icon/blob/tray-icon-v0.29.0/README.md)
+**Start with a separate, optional `tray-icon` helper and an on-demand local web UI.** Keep the Node independently supervised. Put status, the reason sharing is paused, Pause, Resume and Open Popcorn in the menu. Let the Node apply the Member’s rules and acknowledge each change. Expire the web session after inactivity. Quit Tray should end the helper, and stopping the Node should be a separate explicit action. Give Members a launcher for settings on desktops without a tray. This design keeps a window renderer out of the resident Node and lets us measure the cost of the tray independently. [Popcorn vocabulary](../CONTEXT.md) · [tray-icon platform requirements](https://github.com/tauri-apps/tray-icon/blob/tray-icon-v0.29.0/README.md)
 
 **For a self-contained desktop window, test Slint with software rendering first.** It has a documented tray-only path and can open settings without a browser or a local HTTP endpoint. Compare its resident tray against the smaller-scope helper before choosing. If the tray budget is tight, keep the helper and launch a separate Slint settings process. [Slint tray](https://docs.slint.dev/latest/docs/slint/reference/window/systemtrayicon/) · [Slint renderer features](https://github.com/slint-ui/slint/blob/v1.19.1/api/rs/slint/Cargo.toml)
 

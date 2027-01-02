@@ -131,6 +131,22 @@ fn rank_for(os: &str, arch: &str, name: &str) -> Option<u8> {
         {
             Some(1)
         }
+        ("linux", "x86_64")
+            if name.ends_with("x86_64.appimage") || name.ends_with("amd64.appimage") =>
+        {
+            Some(0)
+        }
+        ("linux", "x86_64") if name.ends_with("amd64.deb") || name.ends_with("x86_64.deb") => {
+            Some(1)
+        }
+        ("linux", "aarch64")
+            if name.ends_with("aarch64.appimage") || name.ends_with("arm64.appimage") =>
+        {
+            Some(0)
+        }
+        ("linux", "aarch64") if name.ends_with("arm64.deb") || name.ends_with("aarch64.deb") => {
+            Some(1)
+        }
         _ => None,
     }
 }
@@ -924,6 +940,39 @@ fn platform_matching_prioritizes_native_packages() {
         Some(2)
     );
     assert_eq!(rank_for("windows", "x86_64", "Popcorn-arm64.exe"), None);
+    assert_eq!(
+        rank_for("linux", "x86_64", "Popcorn-linux-x86_64.AppImage"),
+        Some(0)
+    );
+    assert_eq!(
+        rank_for("linux", "x86_64", "popcorn-linux-amd64.deb"),
+        Some(1)
+    );
+    assert_eq!(
+        rank_for("linux", "x86_64", "popcorn_0.1.11_amd64.deb"),
+        Some(1)
+    );
+    assert_eq!(rank_for("linux", "x86_64", "popcorn-linux-arm64.deb"), None);
+    assert_eq!(
+        rank_for("linux", "aarch64", "Popcorn-0.1.11-aarch64.AppImage"),
+        Some(0)
+    );
+    assert_eq!(
+        rank_for("linux", "aarch64", "popcorn-linux-arm64.deb"),
+        Some(1)
+    );
+    assert_eq!(
+        rank_for("macos", "aarch64", "Popcorn-macos-arm64.dmg"),
+        Some(0)
+    );
+    assert_eq!(
+        rank_for("macos", "x86_64", "Popcorn-macos-x86_64.dmg"),
+        Some(0)
+    );
+    assert_eq!(
+        rank_for("windows", "x86_64", "Popcorn-windows-x64.msi"),
+        Some(2)
+    );
 }
 
 #[test]

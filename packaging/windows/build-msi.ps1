@@ -2,7 +2,8 @@
 param(
     [Parameter(Mandatory)]
     [ValidatePattern('^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$')]
-    [string]$Version
+    [string]$Version,
+    [string]$LlamaDir = $env:LLAMA_DIR
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -23,14 +24,44 @@ if (!$bin) {
     $bin = Join-Path $target "$triple\release"
 }
 $bin = (Resolve-Path -LiteralPath $bin).Path
+$icon = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot 'popcorn.ico')).Path
 $source = Join-Path $PSScriptRoot 'popcorn.wxs'
 $work = Join-Path $pkg ("work." + [guid]::NewGuid())
 $file = "Popcorn-$Version-x64.msi"
 New-Item -ItemType Directory -Force -Path $dist, $work | Out-Null
 try {
+    $wixArgs = @($source, '-arch', 'x64', '-d', "Version=$Version", '-d', "BinDir=$bin", '-d', "IconPath=$icon")
+    if ($LlamaDir) {
+        $llama = (Resolve-Path -LiteralPath $LlamaDir).Path
+        $server = Join-Path $llama 'llama-server.exe'
+        if (!(Test-Path -LiteralPath $server)) { throw "Missing llama-server.exe in $llama" }
+        $files = Get-ChildItem -LiteralPath $llama -File | Where-Object {
+            $_.Name -eq 'llama-server.exe' -or $_.Extension -eq '.dll' -or $_.Name -eq 'LICENSE-llama.cpp'
+        } | Sort-Object Name
+        $frag = Join-Path $work 'llama.wxs'
+        $lines = @(
+            '<?xml version="1.0" encoding="utf-8"?>',
+            '<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">',
+            '  <Fragment>',
+            '    <ComponentGroup Id="LlamaRuntime" Directory="INSTALLFOLDER">'
+        )
+        $idx = 0
+        foreach ($f in $files) {
+            $idx++
+            $escaped = [System.Security.SecurityElement]::Escape($f.FullName)
+            $lines += "      <Component Id=`"LlamaFile$idx`" Guid=`"*`">"
+            $lines += "        <File Id=`"LlamaBin$idx`" Source=`"$escaped`" />"
+            $lines += "        <RegistryValue Root=`"HKCU`" Key=`"Software\Popcorn\Llama`" Name=`"f$idx`" Type=`"integer`" Value=`"1`" KeyPath=`"yes`" />"
+            $lines += "      </Component>"
+        }
+        $lines += '    </ComponentGroup>'
+        $lines += '  </Fragment>'
+        $lines += '</Wix>'
+        Set-Content -LiteralPath $frag -Value ($lines -join "`r`n") -Encoding utf8
+        $wixArgs += @($frag, '-d', 'IncludeLlama=1')
+    }
     $msi = Join-Path $work $file
-    wix build $source -arch x64 -d "Version=$Version" -d "BinDir=$bin" `
-        -intermediateFolder $work -out $msi
+    & wix build @wixArgs -intermediateFolder $work -out $msi
     if ($LASTEXITCODE) { throw 'WiX build failed' }
     Move-Item -LiteralPath $msi -Destination (Join-Path $dist $file) -Force
 } finally {

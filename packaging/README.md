@@ -20,7 +20,9 @@ then test upgrade and removal with a disposable account.
 ## Inputs and reproducibility
 
 By default builders run `cargo build --locked --release` for the three binary
-targets `popcorn-desktop`, `popcorn-node` and `popcorn`. The workspace must
+targets `popcorn-desktop`, `popcorn-node` and `popcorn`. Set `LLAMA_DIR` to a
+directory prepared by `packaging/fetch-llama.sh` to bundle the pinned
+`llama-server` binary and its shared libraries alongside the app. The workspace must
 expose all three to Cargo. For separately built releases, set `BIN_DIR` to the
 directory containing those exact filenames (with `.exe` on Windows). This skips
 Cargo entirely. Use binaries built for the selected architecture and version.
@@ -89,8 +91,9 @@ Use PowerShell, the MSVC C++ build tools and Windows SDK, Rust's
 
 ```powershell
 rustup target add x86_64-pc-windows-msvc
-./packaging/windows/build-msi.ps1 -Version 0.1.0
-msiexec.exe /i "packaging\dist\Popcorn-0.1.0-x64.msi"
+./packaging/windows/build-zip.ps1 -Version 0.1.11
+./packaging/windows/build-msi.ps1 -Version 0.1.11
+msiexec.exe /i "packaging\dist\Popcorn-0.1.11-x64.msi"
 ```
 
 The per-user MSI installs under `%LOCALAPPDATA%\Programs\Popcorn` and creates a

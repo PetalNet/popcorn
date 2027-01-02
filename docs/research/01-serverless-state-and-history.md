@@ -2,7 +2,7 @@
 
 **Research date** 2026-12-31 · **Scope** Phase 1 Rust Node · **Status** Recommendation for prototype
 
-[Ticket 01](../../.scratch/popcorn-spec/issues/01-research-serverless-state-and-history.md) · [Popcorn glossary](../../CONTEXT.md) · [Architecture constraints](../../.scratch/popcorn-spec/map.md)
+Ticket 01 · [Popcorn glossary](../CONTEXT.md) · Architecture constraints
 
 ## Decision
 

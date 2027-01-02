@@ -1,0 +1,48 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:best-practices"],
+  "labels": ["dependencies"],
+  "timezone": "America/Chicago",
+  "prHourlyLimit": 4,
+  "customManagers": [
+    {
+      "description": "CI and release workflows install Flutter from this pinned version.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/(ci|release)\\.yml$/"],
+      "matchStrings": ["FLUTTER_VERSION: (?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "depNameTemplate": "flutter",
+      "datasourceTemplate": "flutter-version"
+    },
+    {
+      "description": "Bundled llama.cpp server tag pinned in fetch-llama.sh and release.yml.",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^packaging/fetch-llama\\.sh$/",
+        "/^\\.github/workflows/release\\.yml$/"
+      ],
+      "matchStrings": [
+        "LLAMA_CPP_TAG[:=-]+(?<currentValue>b\\d+)",
+        "LLAMA_CPP_TAG: (?<currentValue>b\\d+)"
+      ],
+      "depNameTemplate": "ggml-org/llama.cpp",
+      "datasourceTemplate": "github-releases"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "The Rust FFI crate pins flutter_rust_bridge exactly and mobile/pubspec.yaml must match it; a bump also needs flutter_rust_bridge_codegen to regenerate bindings.",
+      "matchPackageNames": [
+        "flutter_rust_bridge",
+        "flutter_rust_bridge_codegen"
+      ],
+      "groupName": "flutter_rust_bridge",
+      "automerge": false
+    },
+    {
+      "description": "PQC transport pins iroh, noq and rustls together to preserve X25519MLKEM768 interoperability.",
+      "matchPackageNames": ["iroh", "noq", "rustls"],
+      "groupName": "iroh-pqc-transport",
+      "automerge": false
+    }
+  ]
+}

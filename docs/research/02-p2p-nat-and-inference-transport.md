@@ -2,7 +2,7 @@
 
 **Recommendation for prototyping, 31 December 2026.** Use **iroh 1.7.0** with a versioned Popcorn application protocol over bidirectional QUIC streams. Give each Harness a local OpenAI-compatible URL for each explicit Node and model. Use a relay-disabled endpoint for verified Household LAN traffic and a separate, explicitly configured WAN endpoint with optional community relays. Keep rust-libp2p as the alternative if TCP transport or interoperability becomes decisive. [iroh transport](https://docs.rs/iroh/1.7.0/iroh/) · [Endpoint configuration](https://github.com/n0-computer/iroh/blob/v1.7.0/iroh/src/endpoint.rs) · [libp2p transport builder](https://github.com/libp2p/rust-libp2p/blob/master/libp2p/src/builder.rs)
 
-The [Popcorn glossary](../../CONTEXT.md) and [architecture constraints](../../.scratch/popcorn-spec/map.md) govern this recommendation. A Member can own multiple Nodes and each Node can belong to multiple Collectives. The Harness chooses the Node and model. A transport may change the path to that Node. Only the serving Node decides admission, Compute Target, availability and preemption.
+The [Popcorn glossary](../CONTEXT.md) and architecture constraints govern this recommendation. A Member can own multiple Nodes and each Node can belong to multiple Collectives. The Harness chooses the Node and model. A transport may change the path to that Node. Only the serving Node decides admission, Compute Target, availability and preemption.
 
 **Evidence scope.** Versions below are reproducible research pins. Maturity descriptions reflect published APIs, release status and platform evidence. The comparison uses primary documentation, source and published measurements. Popcorn throughput, memory, energy and handoff latency remain unmeasured.
 

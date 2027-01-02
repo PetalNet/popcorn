@@ -5,13 +5,16 @@
            UpgradeCode="05C50376-C470-4BAD-AD27-79896E7E364B">
     <MajorUpgrade DowngradeErrorMessage="A newer version of Popcorn is already installed." />
     <MediaTemplate EmbedCab="yes" />
+    <Icon Id="PopcornIcon" SourceFile="$(var.IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="PopcornIcon" />
     <StandardDirectory Id="LocalAppDataFolder">
       <Directory Id="ProgramsDir" Name="Programs">
         <Directory Id="INSTALLFOLDER" Name="Popcorn">
           <Component Id="Desktop" Guid="3083833B-546D-4029-AC7F-83CC04A62311">
             <File Id="DesktopExe" Source="$(var.BinDir)\popcorn-desktop.exe" />
             <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="Popcorn"
-                      Target="[#DesktopExe]" WorkingDirectory="INSTALLFOLDER" />
+                      Target="[#DesktopExe]" WorkingDirectory="INSTALLFOLDER"
+                      Icon="PopcornIcon" />
             <RegistryValue Root="HKCU" Key="Software\Popcorn" Name="Desktop"
                            Type="string" Value="[#DesktopExe]" KeyPath="yes" />
             <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
@@ -36,6 +39,9 @@
       <ComponentRef Id="Desktop" />
       <ComponentRef Id="Node" />
       <ComponentRef Id="CLI" />
+      <?ifdef IncludeLlama?>
+      <ComponentGroupRef Id="LlamaRuntime" />
+      <?endif?>
     </Feature>
   </Package>
 </Wix>

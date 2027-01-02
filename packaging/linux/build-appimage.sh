@@ -5,6 +5,19 @@ source "$pkg/linux/stage.sh"
 linux_arch
 dir=$work/Popcorn.AppDir
 stage_linux "$dir/usr"
+if [[ -n ${LLAMA_DIR:-} ]]; then
+    [[ -f "$LLAMA_DIR/llama-server" ]] || { echo "Missing llama-server in $LLAMA_DIR" >&2; exit 2; }
+    shopt -s nullglob
+    cp -a "$LLAMA_DIR/llama-server" "$dir/usr/bin/"
+    chmod 755 "$dir/usr/bin/llama-server"
+    for lib in "$LLAMA_DIR"/lib*.so*; do
+        cp -a "$lib" "$dir/usr/bin/"
+    done
+    shopt -u nullglob
+    if [[ -f "$LLAMA_DIR/LICENSE-llama.cpp" ]]; then
+        install -Dm644 "$LLAMA_DIR/LICENSE-llama.cpp" "$dir/usr/share/doc/popcorn/LICENSE-llama.cpp"
+    fi
+fi
 cp "$pkg/linux/"popcorn.{desktop,svg} "$dir/"
 ln -s popcorn.svg "$dir/.DirIcon"
 cat > "$dir/AppRun" <<'RUN'
