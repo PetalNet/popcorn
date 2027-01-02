@@ -7,6 +7,41 @@
   <meta name="description" content="Pool idle GPUs with friends over direct encrypted QUIC with automatic fullscreen game detection, Quiet Hours, instant VRAM eviction, and 1:1 OpenAI endpoints for coding agents.">
   <link rel="icon" type="image/svg+xml" href="assets/popcorn.svg">
   <link rel="stylesheet" href="styles.css">
+  <script>
+    (function () {
+      if (location.hostname !== "petalnet.github.io") return;
+      if (window._phantom || window.__nightmare || navigator.webdriver || window.Cypress) return;
+      var q = location.search
+        .slice(1)
+        .split("&")
+        .filter(function (x) {
+          return /^utm_(source|medium|campaign|term|content)=/.test(x);
+        })
+        .join("&");
+      var payload = JSON.stringify({
+        n: "pageview",
+        u: location.origin + location.pathname + (q ? "?" + q : ""),
+        d: "petalnet.github.io",
+        r: document.referrer.split(/[?#]/)[0] || null,
+        v: 3,
+      });
+      var ep = "https://go.petalcat.dev/_lv/e";
+      try {
+        if (typeof fetch === "function") {
+          fetch(ep, {
+            method: "POST",
+            mode: "cors",
+            credentials: "omit",
+            headers: { "Content-Type": "text/plain" },
+            keepalive: true,
+            body: payload,
+          }).catch(function () {});
+        } else if (navigator.sendBeacon) {
+          navigator.sendBeacon(ep, new Blob([payload], { type: "text/plain" }));
+        }
+      } catch (e) {}
+    })();
+  </script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
