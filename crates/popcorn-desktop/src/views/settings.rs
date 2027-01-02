@@ -244,9 +244,8 @@ impl Desktop {
                             .child(space())
                             .child(label(format!("Autostart · {autostart}"), p))
                             .child(
-                                button("pair-mobile", "Pair Mobile App", cx, |v, _| {
-                                    v.s.qr = None;
-                                    v.s.sheet = Sheet::PairMobile;
+                                button("pair-mobile", "Pair a phone", cx, |v, _| {
+                                    v.pair_phone(v.s.collective);
                                 })
                                 .bg(p.key),
                             ),

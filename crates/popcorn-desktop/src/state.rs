@@ -80,6 +80,7 @@ pub enum Command {
     Propose(String, Box<popcorn_core::ModelDescriptor>),
     Quiet(u16, u16),
     Invite(String, bool, u64),
+    PairPhone(String, u64),
     Create(String),
     Accept(String, bool),
     Request(String, String),

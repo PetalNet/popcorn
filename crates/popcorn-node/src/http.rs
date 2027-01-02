@@ -414,6 +414,9 @@ async fn api_post(
                 .await?
             )
         }
+        ["collectives", id, "pair-phone"] => {
+            json!({"qr_base64url": n.pair_phone(id.parse()?).await?})
+        }
         ["collectives", id, "invite"] => {
             let hint = match field::<Option<std::net::SocketAddrV4>>(&v, "contact_hint")? {
                 Some(addr) => ContactHint::IPv4Port(addr.ip().octets(), addr.port()),

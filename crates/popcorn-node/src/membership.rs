@@ -101,7 +101,7 @@ pub(crate) fn lease(
     l.vote(root)?;
     Ok(l)
 }
-fn delegate(
+pub(crate) fn delegate(
     r: &Roster,
     root: &MlDsa65KeyPair,
     key: &MlDsa65KeyPair,
@@ -136,7 +136,7 @@ fn delegate(
 }
 // Relay mode may be disabled, so wait for direct addresses rather than
 // waiting for relay connectivity or inventing a loopback address.
-async fn direct_address(endpoint: &Endpoint) -> Result<EndpointAddr> {
+pub(crate) async fn direct_address(endpoint: &Endpoint) -> Result<EndpointAddr> {
     let mut watcher = endpoint.watch_addr();
     timeout(Duration::from_secs(5), async {
         let mut addr = watcher.get();
@@ -196,7 +196,7 @@ impl CollectiveHandle {
     }
 }
 impl PopcornNode {
-    async fn bind_peer(&self, seed: [u8; 32], bootstrap: bool) -> Result<Endpoint> {
+    pub(crate) async fn bind_peer(&self, seed: [u8; 32], bootstrap: bool) -> Result<Endpoint> {
         let secret_key = SecretKey::from_bytes(&seed);
         let cfg = self.config();
         let alpns = vec![
@@ -445,14 +445,7 @@ impl PopcornNode {
         let ticket = SignedInviteTicket::sign(body, &c.root)?;
         let sealed = ticket.sealed_bytes()?;
         let contact_hint = if hint == ContactHint::None {
-            addr.ip_addrs()
-                .filter_map(|a| match a {
-                    SocketAddr::V4(v) => Some(v),
-                    _ => None,
-                })
-                .min_by_key(|v| (v.ip().is_loopback(), !v.ip().is_private()))
-                .map(|v| ContactHint::IPv4Port(v.ip().octets(), v.port()))
-                .unwrap_or(hint)
+            contact_hint(&addr)
         } else {
             hint
         };
@@ -505,7 +498,8 @@ impl PopcornNode {
                     let _permit = permit;
                     let Ok(conn) = incoming.await else { return };
                     let joining = if confirm_on_redeem {
-                        confirm_bootstrap(conn.clone(), issuer.clone(), c.clone(), confirm).await
+                        confirm_bootstrap(conn.clone(), issuer.clone(), c.clone(), confirm, None)
+                            .await
                     } else {
                         net::serve_bootstrap_stream(&conn, &issuer, |_| false).await
                     };
@@ -955,11 +949,12 @@ impl CollectiveHandle {
 
 // The network library asks for a synchronous decision after verifying possession.
 // Keep the wait off the async executor so the loopback UI can answer on any runtime.
-async fn confirm_bootstrap(
+pub(crate) async fn confirm_bootstrap(
     conn: Connection,
     issuer: Arc<BootstrapIssuer>,
     c: Arc<CollectiveHandle>,
     callback: Option<fn(&MlDsa65PublicKey) -> bool>,
+    request: Option<String>,
 ) -> net::NetResult<MlDsa65PublicKey> {
     let handle = tokio::runtime::Handle::current();
     tokio::task::spawn_blocking(move || {
@@ -967,7 +962,7 @@ async fn confirm_bootstrap(
             if let Some(f) = callback {
                 return f(pk);
             }
-            let fingerprint = sha256_hex(&pk.0);
+            let fingerprint = request.unwrap_or_else(|| sha256_hex(&pk.0));
             let (tx, rx) = std::sync::mpsc::channel();
             {
                 let mut g = c.lock();
@@ -983,4 +978,15 @@ async fn confirm_bootstrap(
     })
     .await
     .map_err(|_| net::NetError::Transport)?
+}
+
+pub(crate) fn contact_hint(addr: &EndpointAddr) -> ContactHint {
+    addr.ip_addrs()
+        .filter_map(|a| match a {
+            SocketAddr::V4(v) => Some(v),
+            _ => None,
+        })
+        .min_by_key(|v| (v.ip().is_loopback(), !v.ip().is_private()))
+        .map(|v| ContactHint::IPv4Port(v.ip().octets(), v.port()))
+        .unwrap_or(ContactHint::None)
 }

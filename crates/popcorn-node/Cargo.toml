@@ -42,3 +42,6 @@ tempfile.workspace = true
 
 [target.'cfg(windows)'.build-dependencies]
 embed-resource = "3.0.12"
+
+[dev-dependencies]
+popcorn-mobile-ffi = { path = "../popcorn-mobile-ffi" }

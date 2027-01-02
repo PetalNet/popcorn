@@ -146,7 +146,7 @@ void main() {
       await close('Issue Invite Ticket');
       await open('Settings');
       await tap(t, 'Revoke Node Delegation');
-      expect(find.text('Pair with Admin Device'), findsOneWidget);
+      expect(find.text('Scan pairing code'), findsOneWidget);
     },
   );
 

@@ -379,7 +379,7 @@ impl Desktop {
             return;
         }
         match &c {
-            Command::Invite(..) => self.s.invite_loading = true,
+            Command::Invite(..) | Command::PairPhone(..) => self.s.invite_loading = true,
             Command::JoinCollective(_) | Command::Create(_) => {
                 if self.s.group_busy {
                     return;
@@ -583,7 +583,9 @@ impl Desktop {
                     .position(|g| Some(&g.id) == self.created.as_ref())
                 {
                     self.created = None;
-                    if self.s.sheet == Sheet::CreateCollective
+                    if self.s.sheet == Sheet::PairMobile {
+                        self.pair_phone(i)
+                    } else if self.s.sheet == Sheet::CreateCollective
                         || self.s.onboarding_active && self.s.onboarding_step == 2
                     {
                         self.invite(i)
@@ -623,7 +625,7 @@ impl Desktop {
                 match cmd {
                     Command::Catalog(1, _, _) => self.s.searching = false,
                     Command::Catalog(..) | Command::ImportLocal(..) => self.s.importing = false,
-                    Command::Invite(_, _, generation) => {
+                    Command::Invite(_, _, generation) | Command::PairPhone(_, generation) => {
                         if generation != self.s.invite_generation {
                             return;
                         }
@@ -730,7 +732,8 @@ impl Desktop {
                 self.s.invite_loading = false;
                 self.s.message.clear();
                 if self.s.live
-                    && (self.s.sheet == Sheet::QrInvite || self.s.onboarding_active)
+                    && (matches!(self.s.sheet, Sheet::QrInvite | Sheet::PairMobile)
+                        || self.s.onboarding_active)
                     && self
                         .s
                         .data
@@ -739,7 +742,9 @@ impl Desktop {
                         .is_some_and(|g| g.id == id)
                 {
                     self.s.qr = Some(qr);
-                    self.s.message = "Invite ready".into()
+                    if self.s.sheet != Sheet::PairMobile {
+                        self.s.message = "Invite ready".into()
+                    }
                 }
             }
         }

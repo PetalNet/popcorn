@@ -208,7 +208,11 @@ impl Desktop {
                         }),
                 );
             }
-            for fp in &g.pending_redemptions {
+            for fp in g
+                .pending_redemptions
+                .iter()
+                .filter(|fp| !fp.starts_with("phone-"))
+            {
                 let approve = Command::Confirm(g.id.clone(), fp.clone(), true);
                 let deny = Command::Confirm(g.id.clone(), fp.clone(), false);
                 groups = groups.child(

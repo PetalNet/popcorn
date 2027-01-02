@@ -638,11 +638,12 @@ impl Node {
         Ok(format!("Ready · {:.1}s", start.elapsed().as_secs_f32()))
     }
     async fn dispatch(&self, c: Command) -> Result<Event> {
-        let generation = if let Command::Invite(_, _, generation) = &c {
-            *generation
-        } else {
-            0
-        };
+        let generation =
+            if let Command::Invite(_, _, generation) | Command::PairPhone(_, generation) = &c {
+                *generation
+            } else {
+                0
+            };
         let success = match &c {
             Command::Control(TrayCommand::Pause) => "Sharing paused",
             Command::Control(TrayCommand::Resume) => "Sharing resumed",
@@ -714,6 +715,10 @@ impl Node {
             Command::Quota(gb) => (
                 "control/quota".into(),
                 json!({"bytes":u64::from(gb.min(MAX_QUOTA_GB))*1_000_000_000}),
+            ),
+            Command::PairPhone(id, _) => (
+                format!("collectives/{}/pair-phone", segment(&id)?),
+                json!({}),
             ),
             Command::Invite(id, confirm, _) => (
                 format!("collectives/{}/invite", segment(&id)?),
@@ -910,11 +915,9 @@ impl Node {
             }
             _ => {}
         }
-        if path.ends_with("/invite") {
+        if path.ends_with("/invite") || path.ends_with("/pair-phone") {
             let reply = response.json::<Value>().await?;
-            let token = reply["qr_base64url"]
-                .as_str()
-                .context("Missing Invite Ticket")?;
+            let token = reply["qr_base64url"].as_str().context("Missing QR code")?;
             popcorn_pqc::qr::QrCommitment::from_token(token)?;
             return Ok(Event::Ticket(
                 path.split('/').nth(1).unwrap_or_default().into(),
@@ -1109,6 +1112,7 @@ async fn worker(mut commands: channel::UnboundedReceiver<Command>, events: mpsc:
                 | Command::Catalog(..)
                 | Command::Create(..)
                 | Command::Invite(..)
+                | Command::PairPhone(..)
                 | Command::Request(..)
                 | Command::Propose(..)
                 | Command::ConnectTool(_)

@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'bridge/popcorn_bridge.dart';
 import 'bridge/native.dart';
 import 'screens/common.dart';
@@ -293,8 +294,8 @@ class _ShellState extends State<Shell> {
                   child: !paired
                       ? Center(
                           child: FilledButton(
-                            onPressed: () => qrSheet(context),
-                            child: const Text('Pair with Admin Device'),
+                            onPressed: () => qrSheet(context, null, true),
+                            child: const Text('Scan pairing code'),
                           ),
                         )
                       : [

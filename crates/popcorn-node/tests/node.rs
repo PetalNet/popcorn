@@ -873,3 +873,93 @@ async fn all_profiles_and_manual_standby() {
     assert_eq!(n.node.status().unwrap()["standby_reason"], "manual_off");
     n.node.shutdown().await;
 }
+
+#[test]
+fn phone_pair_from_local_api() {
+    std::thread::Builder::new()
+        .stack_size(16 * 1024 * 1024)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(async {
+                    use popcorn_mobile_ffi::api as phone;
+                    let desktop = TestNode::new("Desktop", false, false).await;
+                    let group = desktop.create().await;
+                    let alias = "StrongBox/popcorn-v1".to_owned();
+                    let storage = tempfile::tempdir().unwrap();
+                    phone::initialize_session(
+                        alias.clone(),
+                        storage.path().display().to_string(),
+                        vec![7; 32],
+                    )
+                    .await
+                    .unwrap();
+                    let url = format!("{}/api/v1/collectives/{group}", desktop.base);
+                    let reply: Value = desktop
+                        .http
+                        .post(format!("{url}/pair-phone"))
+                        .bearer_auth(desktop.node.local_token())
+                        .json(&json!({}))
+                        .send()
+                        .await
+                        .unwrap()
+                        .error_for_status()
+                        .unwrap()
+                        .json()
+                        .await
+                        .unwrap();
+                    let token = reply["qr_base64url"].as_str().unwrap().to_owned();
+                    let qr = popcorn_pqc::QrCommitment::from_token(&token).unwrap();
+                    qr.matrix().unwrap();
+                    assert_eq!(
+                        phone::decode_and_classify_qr(token.clone()).unwrap(),
+                        phone::QrClassification::MobileAdminRemote
+                    );
+                    let request = format!("phone-{}", sha256_hex(&qr.object_commitment));
+                    let approve = async {
+                        loop {
+                            let status = desktop.node.status().unwrap();
+                            if status["p2p"][0]["pending_redemptions"][0] == request {
+                                break;
+                            }
+                            sleep(Duration::from_millis(50)).await;
+                        }
+                        desktop
+                            .http
+                            .post(format!("{url}/confirm"))
+                            .bearer_auth(desktop.node.local_token())
+                            .json(&json!({"fingerprint":request,"approve":true}))
+                            .send()
+                            .await
+                            .unwrap()
+                            .error_for_status()
+                            .unwrap();
+                    };
+                    let (result, _) = tokio::join!(
+                        phone::pair_mobile_admin_remote(token, alias, String::new()),
+                        timeout(Duration::from_secs(18), approve)
+                    );
+                    result.unwrap();
+                    let snapshot = phone::snapshot(7).await.unwrap();
+                    assert!(snapshot.role.is_some());
+                    assert_eq!(
+                        serde_json::from_str::<Value>(&snapshot.nodes_json).unwrap()[0]["online"],
+                        true
+                    );
+                    assert_eq!(
+                        desktop
+                            .node
+                            .collective(group)
+                            .unwrap()
+                            .summary()
+                            .member_count,
+                        1
+                    );
+                })
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}

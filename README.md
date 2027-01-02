@@ -49,8 +49,8 @@ Node daemon (`popcorn-node`), and the CLI (`popcorn`).
 |---|---|---|
 | macOS (Apple Silicon) | [Popcorn-macos-arm64.dmg](https://github.com/PetalNet/popcorn/releases/latest/download/Popcorn-macos-arm64.dmg) | Includes Metal-accelerated `llama-server` |
 | macOS (Intel) | [Popcorn-macos-x86_64.dmg](https://github.com/PetalNet/popcorn/releases/latest/download/Popcorn-macos-x86_64.dmg) | Install `llama.cpp` via Homebrew for local serving |
-| Windows (x64, portable) | [Popcorn-windows-x64.zip](https://github.com/PetalNet/popcorn/releases/latest/download/Popcorn-windows-x64.zip) | Unzip and run `popcorn-desktop.exe`; includes Vulkan/CPU `llama-server` |
 | Windows (x64, installer) | [Popcorn-windows-x64.msi](https://github.com/PetalNet/popcorn/releases/latest/download/Popcorn-windows-x64.msi) | Per-user installer with Start Menu shortcut and `llama-server` |
+| Windows (x64, portable) | [Popcorn-windows-x64.zip](https://github.com/PetalNet/popcorn/releases/latest/download/Popcorn-windows-x64.zip) | Unzip and run `popcorn-desktop.exe`; includes Vulkan/CPU `llama-server` |
 | Linux (x64, AppImage) | [Popcorn-linux-x86_64.AppImage](https://github.com/PetalNet/popcorn/releases/latest/download/Popcorn-linux-x86_64.AppImage) | `chmod +x` and run; includes Vulkan/CPU `llama-server` |
 | Linux (x64, Debian/Ubuntu) | [popcorn-linux-amd64.deb](https://github.com/PetalNet/popcorn/releases/latest/download/popcorn-linux-amd64.deb) | `sudo apt install ./popcorn-linux-amd64.deb`; includes `llama-server` and user service |
 | Linux (arm64, Debian/Ubuntu) | [popcorn-linux-arm64.deb](https://github.com/PetalNet/popcorn/releases/latest/download/popcorn-linux-arm64.deb) | `sudo apt install ./popcorn-linux-arm64.deb`; includes `llama-server` and user service |
@@ -71,6 +71,11 @@ Add the [F-Droid repo](https://fdroid.link/#https://fdroid.petalcat.dev/repo?fin
 ([QR code](https://fdroid.petalcat.dev/repo/index.png)) and install Popcorn from
 it for automatic updates, or download `Popcorn-android-arm64.apk` directly from
 GitHub Releases. arm64 only. Updates track tagged GitHub Releases.
+
+To pair your phone, connect both devices to the same Wi-Fi. On your computer,
+open **Settings → Pair a phone**. Tap **Scan pairing code** on your phone,
+scan the code, then approve the phone on your computer. The code works once
+and expires after two minutes.
 
 Repo fingerprint:
 

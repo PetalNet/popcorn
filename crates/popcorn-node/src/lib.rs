@@ -5,6 +5,7 @@ mod inference;
 mod membership;
 mod models;
 mod peer;
+mod phone;
 mod state;
 mod telemetry;
 pub mod updater;

@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:typed_data';
+
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+
 import 'common.dart';
 
 void sheet(
@@ -341,17 +343,24 @@ void requestSheet(BuildContext context) {
   );
 }
 
-void qrSheet(BuildContext context, [String? groupName]) {
+void qrSheet(BuildContext context, [String? groupName, bool pairNow = false]) {
   Uint8List? ticket;
-  bool scanning = false, busy = false, invite = false;
+  bool scanning = pairNow, busy = false, invite = false;
   String? error;
   final group = groupName ?? context.app.data.collectives.firstOrNull?.name;
-  sheet(context, '146-byte QR', (context, update) {
+  sheet(context, pairNow ? 'Pair a phone' : 'Pair or invite', (
+    context,
+    update,
+  ) {
     final a = context.app;
     return [
       hint(
         context,
-        'Scan the QR on your desktop Admin Device for a renewable 90-day Node Delegation.',
+        invite && scanning
+            ? 'Scan the invitation from your Collective.'
+            : busy && scanning
+            ? 'Approve this phone on your computer.'
+            : 'On your computer, open Popcorn → Settings → Pair a phone. Scan the code here.',
       ),
       if (a.bridge.preview) tag(context, 'Sample data · Preview QR only'),
       if (scanning)
@@ -377,10 +386,13 @@ void qrSheet(BuildContext context, [String? groupName]) {
                 }
               }
               if (bytes == null || bytes.length != 146) {
-                update(() => error = 'Expected a 146-byte QR.');
+                update(() => error = 'Scan a Popcorn QR code.');
                 return;
               }
-              busy = true;
+              update(() {
+                busy = true;
+                error = null;
+              });
               try {
                 if (invite) {
                   await a.bridge.redeem(bytes);
@@ -392,18 +404,17 @@ void qrSheet(BuildContext context, [String? groupName]) {
                   }
                 } else {
                   await a.bridge.pair(bytes);
+                  if (context.mounted) message(context, 'Phone paired');
                 }
                 if (context.mounted) Navigator.pop(context);
               } catch (_) {
                 if (context.mounted) {
-                  update(
-                    () => error = invite
-                        ? 'Could not redeem this Invite Ticket.'
-                        : 'Expected a valid Pair Phone QR from your Admin Device.',
-                  );
+                  update(() {
+                    scanning = false;
+                    busy = false;
+                    error = invite ? 'Could not redeem this Invite Ticket.' : 'Couldn’t pair. Check your Wi-Fi and scan a new code from Settings.';
+                  });
                 }
-              } finally {
-                busy = false;
               }
             },
           ),

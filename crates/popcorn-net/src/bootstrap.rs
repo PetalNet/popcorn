@@ -129,6 +129,7 @@ impl BootstrapIssuer {
         require(key.public == evidence.delegation.body.node_ml_dsa_pk)?;
         let dir = state_dir.join(hex::encode(policy.nonce));
         fs::create_dir_all(&dir)?;
+        #[cfg(unix)]
         File::open(state_dir)?.sync_all()?;
         Ok(Self {
             dir,
@@ -153,6 +154,7 @@ impl BootstrapIssuer {
         })?;
         file.write_all(data)?;
         file.sync_all()?;
+        #[cfg(unix)]
         File::open(&self.dir)?.sync_all()?;
         Ok(())
     }
@@ -366,4 +368,13 @@ pub async fn redeem_bootstrap_qr(
         Ok(evidence)
     })
     .await
+}
+
+/// Sent on a fresh stream after the phone receives a verified redemption receipt.
+#[derive(Serialize, Deserialize)]
+pub struct PhoneGrant {
+    pub admin: NodeDelegation,
+    pub lease: RosterLease,
+    pub home: Vec<(NodeDelegation, iroh::EndpointAddr)>,
+    pub read_only_peers: Vec<(NodeDelegation, iroh::EndpointAddr)>,
 }

@@ -79,6 +79,97 @@ impl Desktop {
             ))
         }
     }
+    pub(super) fn pair_phone(&mut self, index: usize) {
+        self.s.sheet = Sheet::PairMobile;
+        self.s.qr = None;
+        self.s.collective = index;
+        self.s.invite_generation += 1;
+        self.s.invite_loading = false;
+        if self.s.live
+            && let Some(group) = self.s.data.collectives.get(index)
+        {
+            self.send(Command::PairPhone(
+                group.id.clone(),
+                self.s.invite_generation,
+            ));
+        }
+    }
+
+    fn phone_card(&self, p: Palette, cx: &Cx) -> Div {
+        let mut card = col().items_center().child(title("Pair a phone"));
+        if !self.s.live {
+            return card.child(label("Waiting for Popcorn to connect to this computer.", p));
+        }
+        let Some(group) = self.s.data.collectives.get(self.s.collective) else {
+            return card
+                .child(label("Create a Collective to pair your phone.", p))
+                .child(self.create_form(p, cx).w_full());
+        };
+        if self.s.data.collectives.len() > 1 {
+            card = card.child(self.groups_selector(p, cx, false));
+        }
+        if self.s.invite_loading {
+            return card.child(label("Preparing your code…", p));
+        }
+        let retry = button("refresh-phone", "Get a new code", cx, |v, _| {
+            v.pair_phone(v.s.collective)
+        })
+        .bg(p.key);
+        let Some(qr) = self.s.qr.as_deref().and_then(valid_pairing) else {
+            let text = if self.s.qr.is_some() {
+                "This code has expired."
+            } else {
+                "Couldn’t create a code. Check that Popcorn is up to date."
+            };
+            return card.child(label(text, p)).child(retry);
+        };
+        let request = format!("phone-{}", popcorn_core::sha256_hex(&qr.object_commitment));
+        if group.pending_redemptions.contains(&request) {
+            let allow = Command::Confirm(group.id.clone(), request.clone(), true);
+            let deny = Command::Confirm(group.id.clone(), request, false);
+            return card
+                .child(title("Allow this phone to control Popcorn?"))
+                .child(label(
+                    format!(
+                        "Only approve if you just scanned the code for {}.",
+                        group.name
+                    ),
+                    p,
+                ))
+                .child(
+                    row()
+                        .child(
+                            button("deny-phone", "Deny", cx, move |v, _| {
+                                v.send(deny.clone());
+                                v.dismiss();
+                            })
+                            .bg(p.subcard),
+                        )
+                        .child(primary("allow-phone", "Pair phone", p, cx, move |v, _| {
+                            v.send(allow.clone());
+                            v.dismiss();
+                        })),
+                );
+        }
+        if let Some(code) = grid(qr) {
+            card = card
+                .child(label("Open Popcorn on your phone and scan this code.", p))
+                .child(
+                    row()
+                        .size(px(312.))
+                        .justify_center()
+                        .bg(rgb(0xffffff))
+                        .rounded(px(12.))
+                        .child(code),
+                )
+                .child(label(
+                    "Use the same Wi-Fi. This code expires in two minutes.",
+                    p,
+                ));
+        }
+        card.child(retry)
+    }
+
     pub(super) fn quiet(&self, p: Palette, cx: &Cx) -> Div {
         let schedule = &self.s.node().quiet_schedule;
         let mut chips = row().flex_wrap().gap(px(6.));
@@ -280,7 +371,9 @@ impl Desktop {
                     p,
                     cx,
                     move |v, _| {
-                        if invite {
+                        if v.s.sheet == Sheet::PairMobile {
+                            v.pair_phone(i)
+                        } else if invite {
                             v.invite(i)
                         } else {
                             v.s.collective = i
@@ -517,60 +610,7 @@ impl Desktop {
                 };
                 col().child(tabs).child(content)
             }
-            Sheet::PairMobile => {
-                let mut card = col()
-                    .items_center()
-                    .child(title("Pair Mobile App"))
-                    .child(label(
-                        "Scan a 146-byte pairing QR from the Popcorn mobile app.",
-                        p,
-                    ));
-                if let Some(qr) = self.s.qr.as_deref().and_then(valid_pairing).and_then(grid) {
-                    card = card
-                        .child(
-                            row()
-                                .size(px(312.))
-                                .justify_center()
-                                .bg(rgb(0xffffff))
-                                .rounded(px(12.))
-                                .child(qr),
-                        )
-                        .child(label("Pairing code ready · Keep private", p));
-                }
-                card.child(
-                    row()
-                        .flex_wrap()
-                        .justify_center()
-                        .child(primary(
-                            "pair-paste",
-                            "Show Pairing QR from Clipboard",
-                            p,
-                            cx,
-                            |v, cx| {
-                                let code = cx
-                                    .read_from_clipboard()
-                                    .and_then(|c| c.text())
-                                    .map(|s| s.trim().to_owned())
-                                    .filter(|s| valid_pairing(s).is_some());
-                                if let Some(token) = code {
-                                    v.s.qr = Some(token);
-                                    v.motion.notify("Pairing QR ready", ToastKind::Success);
-                                } else {
-                                    v.s.message = "Copy a valid pairing code first.".into();
-                                    v.motion.notify(v.s.message.clone(), ToastKind::Error);
-                                }
-                            },
-                        ))
-                        .child(
-                            button("copy-pair-cmd", "Copy CLI Command", cx, |v, cx| {
-                                copy(cx, "popcorn pair --admin".into());
-                                v.motion
-                                    .notify("Copied: popcorn pair --admin", ToastKind::Success);
-                            })
-                            .bg(p.subcard),
-                        ),
-                )
-            }
+            Sheet::PairMobile => self.phone_card(p, cx),
             Sheet::None => return div(),
         };
         div()
@@ -625,7 +665,7 @@ pub(super) fn valid_ticket(t: &str) -> Option<QrCommitment> {
 }
 fn valid_pairing(t: &str) -> Option<QrCommitment> {
     QrCommitment::from_token(t).ok().filter(|q| {
-        q.purpose != popcorn_pqc::QrPurpose::InviteTicket
+        q.purpose == popcorn_pqc::QrPurpose::MobileAdminRemote
             && q.expires_at_unix > chrono::Utc::now().timestamp() as u64
     })
 }

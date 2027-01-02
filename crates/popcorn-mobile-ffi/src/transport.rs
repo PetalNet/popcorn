@@ -10,13 +10,7 @@ use std::time::Duration;
 
 pub type Peer = (NodeDelegation, EndpointAddr);
 
-#[derive(Serialize, serde::Deserialize)]
-pub struct Grant {
-    pub admin: NodeDelegation,
-    pub lease: RosterLease,
-    pub home: Vec<Peer>,
-    pub read_only_peers: Vec<Peer>,
-}
+pub use popcorn_net::PhoneGrant as Grant;
 
 pub async fn bootstrap(
     endpoint: &Endpoint,
