@@ -3,6 +3,29 @@ const { chromium } = require("playwright-core");
 const assert = require("node:assert/strict");
 const { pathToFileURL } = require("node:url");
 
+// Paint ancestor backgrounds in order so translucent status badges are
+// measured against the actual card color in both themes.
+function contrast(el) {
+  const ctx = document.createElement("canvas").getContext("2d");
+  function paint(color) {
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, 1, 1);
+    const [r, g, b] = Array.from(
+      ctx.getImageData(0, 0, 1, 1).data, byte => {
+        const c = byte / 255;
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+  const layers = [];
+  for (let node = el; node; node = node.parentElement) {
+    layers.unshift(getComputedStyle(node).backgroundColor);
+  }
+  const bg = layers.map(paint).at(-1);
+  const fg = paint(getComputedStyle(el).color);
+  return (Math.max(bg, fg) + 0.05) / (Math.min(bg, fg) + 0.05);
+}
+
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
   try {
@@ -14,7 +37,7 @@ const { pathToFileURL } = require("node:url");
     ]) {
       const mobile = platform === "Android" || platform === "iPhone";
       const page = await browser.newPage({
-        isMobile: mobile, hasTouch: mobile, userAgent: platform,
+        colorScheme: "light", isMobile: mobile, hasTouch: mobile, userAgent: platform,
         reducedMotion: "reduce", viewport: { width: widths[0], height: 850 },
       });
       const errors = [];
@@ -34,10 +57,21 @@ const { pathToFileURL } = require("node:url");
         await page.setViewportSize({ width, height: 850 });
         for (const theme of ["light", "dark"]) {
           if (theme === "dark") await page.locator("#theme-toggle").click();
+          if (width === widths[0]) {
+            const skip = page.locator(".skip-link");
+            await skip.focus();
+            assert(await skip.evaluate(contrast) >= 4.5, theme + " skip link contrast");
+          }
           for (const scenario of ["sharing", "gaming", "stop", "quiet"]) {
             const button = page.locator('[data-scenario="' + scenario + '"]');
             await button.click();
             assert.equal(await button.getAttribute("aria-pressed"), "true");
+            if (width === widths[0]) {
+              for (const pill of await page.locator(".diagram-shell .pill").all()) {
+                const ratio = await pill.evaluate(contrast);
+                assert(ratio >= 4.5, [theme, scenario, await pill.textContent(), ratio].join(" "));
+              }
+            }
             const overflow = await page.evaluate(() => {
               const failures = [];
               for (const el of document.querySelectorAll("html, body, body *")) {
