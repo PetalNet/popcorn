@@ -113,7 +113,13 @@ fn default_node_alias() -> String {
         .filter_map(|name| std::env::var(name).ok())
         .find(|name| !name.trim().is_empty())
         .or_else(|| {
-            let output = std::process::Command::new("hostname").output().ok()?;
+            let mut cmd = std::process::Command::new("hostname");
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                cmd.creation_flags(0x08000000);
+            }
+            let output = cmd.output().ok()?;
             output
                 .status
                 .success()

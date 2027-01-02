@@ -13,6 +13,10 @@ const ITEMS: [(&str, TrayCommand); 5] = [
 ];
 
 pub fn install() -> anyhow::Result<TrayIcon> {
+    // macOS uses the native menu. Discard unused mouse events instead of
+    // accumulating them in tray-icon's unbounded receiver.
+    #[cfg(target_os = "macos")]
+    tray_icon::TrayIconEvent::set_event_handler(Some(|_| {}));
     let menu = Menu::new();
     for (label, _) in ITEMS {
         menu.append(&MenuItem::with_id(label, label, true, None))?;
@@ -52,16 +56,35 @@ pub fn install() -> anyhow::Result<TrayIcon> {
     #[cfg(target_os = "macos")]
     let builder = builder.with_icon_templated(icon);
     #[cfg(not(target_os = "macos"))]
-    let builder = builder.with_icon(icon);
+    let builder = builder.with_icon(icon).with_menu_on_left_click(false);
     Ok(builder
         .with_tooltip("Popcorn")
         .with_menu(Box::new(menu))
         .build()?)
 }
 pub fn next() -> Option<TrayCommand> {
-    let e = MenuEvent::receiver().try_recv().ok()?;
-    ITEMS
-        .iter()
-        .find(|(name, _)| e.id.as_ref() == *name)
-        .map(|(_, cmd)| *cmd)
+    while let Ok(e) = MenuEvent::receiver().try_recv() {
+        if let Some((_, cmd)) = ITEMS.iter().find(|(name, _)| e.id.as_ref() == *name) {
+            return Some(*cmd);
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        use tray_icon::{MouseButton, MouseButtonState, TrayIconEvent};
+        while let Ok(event) = TrayIconEvent::receiver().try_recv() {
+            match event {
+                TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                }
+                | TrayIconEvent::DoubleClick {
+                    button: MouseButton::Left,
+                    ..
+                } => return Some(TrayCommand::Open),
+                _ => {}
+            }
+        }
+    }
+    None
 }

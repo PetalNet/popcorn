@@ -89,10 +89,22 @@ impl Desktop {
             UpdateState::Available(info) => info.current.as_str(),
             _ => services::VERSION,
         };
+        let node_version = &self.s.node().node_version;
         let mut card = self.motion.card(Area::Updates, p).child(
             row()
+                .flex_wrap()
                 .child(title("Updates").text_size(px(16.)))
-                .child(tag(format!("v{version}"), p.muted, p.key).font_family(MONO)),
+                .child(tag(format!("v{version}"), p.muted, p.key).font_family(MONO))
+                .when(
+                    !node_version.is_empty() && node_version != services::VERSION,
+                    |r| {
+                        r.child(tag(
+                            format!("Node v{node_version} (restart to sync)"),
+                            p.amber,
+                            p.warn,
+                        ))
+                    },
+                ),
         );
         let mut status = row()
             .flex_wrap()

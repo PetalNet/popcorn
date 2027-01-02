@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
-    [ValidatePattern('^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$')]
+    [ValidatePattern('^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?\z')]
     [string]$Version,
     [string]$LlamaDir = $env:LLAMA_DIR
 )
@@ -23,24 +23,45 @@ $bin = (Resolve-Path -LiteralPath $bin).Path
 $work = Join-Path $pkg ("work." + [guid]::NewGuid())
 $stage = Join-Path $work 'stage'
 $file = "Popcorn-$Version-windows-x64.zip"
-New-Item -ItemType Directory -Force -Path $dist, $stage | Out-Null
-try {
-    foreach ($exe in @('popcorn-desktop.exe', 'popcorn-node.exe', 'popcorn.exe')) {
-        Copy-Item -LiteralPath (Join-Path $bin $exe) -Destination $stage -Force
+function Copy-Payload([string]$Path) {
+    $item = Get-Item -LiteralPath $Path -Force
+    if ($item -isnot [IO.FileInfo] -or !$item.Length -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw "Invalid package file: $Path"
     }
+    [IO.File]::Copy($item.FullName, (Join-Path $stage $item.Name))
+}
+
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[void][IO.Directory]::CreateDirectory($dist)
+New-Item -ItemType Directory -Path $work | Out-Null
+try {
+    [void][IO.Directory]::CreateDirectory($stage)
+    foreach ($exe in 'popcorn-desktop.exe', 'popcorn-node.exe', 'popcorn.exe') {
+        Copy-Payload (Join-Path $bin $exe)
+    }
+    Copy-Payload (Join-Path $PSScriptRoot 'uninstall.ps1')
     if ($LlamaDir) {
         $llama = (Resolve-Path -LiteralPath $LlamaDir).Path
-        $server = Join-Path $llama 'llama-server.exe'
-        if (!(Test-Path -LiteralPath $server)) { throw "Missing llama-server.exe in $llama" }
+        Copy-Payload (Join-Path $llama 'llama-server.exe')
         Get-ChildItem -LiteralPath $llama -File | Where-Object {
+            $_.Extension -eq '.dll' -or $_.Name -eq 'LICENSE-llama.cpp'
+        } | ForEach-Object {
+            if ($_.Name -notmatch '^[a-z0-9_.+-]+\z') { throw "Unsafe runtime filename: $_" }
+            Copy-Payload $_.FullName
+        }
+        # A portable ZIP can be extracted into a shared folder. Only uninstall
+        # optional runtime files that still match this package.
+        Get-ChildItem -LiteralPath $stage -File | Where-Object {
             $_.Name -eq 'llama-server.exe' -or $_.Extension -eq '.dll' -or $_.Name -eq 'LICENSE-llama.cpp'
         } | ForEach-Object {
-            Copy-Item -LiteralPath $_.FullName -Destination $stage -Force
-        }
+            '{0} {1}' -f (Get-FileHash -LiteralPath $_.FullName).Hash, $_.Name
+        } | Set-Content -LiteralPath (Join-Path $stage 'popcorn-runtime.sha256') -Encoding Ascii
     }
     $zip = Join-Path $work $file
-    Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -CompressionLevel Optimal -Force
-    Move-Item -LiteralPath $zip -Destination (Join-Path $dist $file) -Force
+    [IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip)
+    $out = Join-Path $dist $file
+    if ([IO.Directory]::Exists($out)) { throw "Expected an output file: $out" }
+    Move-Item -LiteralPath $zip -Destination $out -Force
 } finally {
     Remove-Item -LiteralPath $work -Recurse -Force
 }

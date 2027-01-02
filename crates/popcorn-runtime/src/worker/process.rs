@@ -141,6 +141,11 @@ impl WorkerConfig {
             use std::os::unix::process::CommandExt;
             cmd.process_group(0);
         }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000);
+        }
         Ok(cmd)
     }
 }

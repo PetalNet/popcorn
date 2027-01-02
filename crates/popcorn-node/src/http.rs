@@ -283,6 +283,11 @@ async fn inference(
     )
         .into_response())
 }
+fn status_response(mut status: Value) -> Value {
+    status["version"] = json!(env!("CARGO_PKG_VERSION"));
+    status
+}
+
 async fn api_get(
     State(l): State<Listener>,
     Route(path): Route<String>,
@@ -291,7 +296,7 @@ async fn api_get(
     let n = l.node;
     let parts: Vec<_> = path.split('/').collect();
     Ok(Json(match parts.as_slice() {
-        ["status"] => n.status()?,
+        ["status"] => status_response(n.status()?),
         ["collectives"] => n.status()?["collectives"].take(),
         ["usage"] => n.usage()?,
         ["models"] | ["requests"] => {
@@ -552,4 +557,11 @@ async fn api_post(
         _ => return Err(Missing),
     };
     Ok(Json(result))
+}
+
+#[test]
+fn status_includes_package_version() {
+    let status = status_response(json!({"node_alias": "Kitchen"}));
+    assert_eq!(status["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(status["node_alias"], "Kitchen");
 }

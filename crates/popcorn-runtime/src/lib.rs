@@ -54,12 +54,14 @@ pub(crate) fn local_client() -> Result<reqwest::Client> {
         .redirect(reqwest::redirect::Policy::none())
         .build()?)
 }
-#[cfg(unix)]
 fn probe(command: &str, args: &[&str]) -> Option<String> {
-    let output = std::process::Command::new(command)
-        .args(args)
-        .output()
-        .ok()?;
+    let mut cmd = std::process::Command::new(command);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000);
+    }
+    let output = cmd.args(args).output().ok()?;
     output
         .status
         .success()

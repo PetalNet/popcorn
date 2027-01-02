@@ -221,7 +221,7 @@ impl Desktop {
         let slider = cx.new(|_| {
             SliderState::new()
                 .min(0.)
-                .max(120.)
+                .max(MAX_QUOTA_GB as f32)
                 .step(1.)
                 .default_value(80.)
         });
