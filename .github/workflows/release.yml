@@ -1,6 +1,7 @@
 name: Release
 
 on:
+  workflow_call:
   push:
     tags:
       - "v*"
@@ -438,9 +439,14 @@ jobs:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            if [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" == push ]]; then
+              echo "Already published $TAG, keeping existing assets."
+              exit 0
+            fi
             gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber ./*
           else
             gh release create "$TAG" -R "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
               --title "Popcorn $TAG" \
               --generate-notes \
               ./*

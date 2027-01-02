@@ -119,7 +119,7 @@ Each platform builder lives under [`packaging/`](packaging/) and writes into
 from `packaging/fetch-llama.sh`. See [`packaging/README.md`](packaging/README.md)
 for native installer commands and offline ML-DSA-65 manifest signing.
 
-Pushing a version tag (`vX.Y.Z`) triggers
+After CI passes on main, an untagged workspace version automatically triggers
 [`.github/workflows/release.yml`](.github/workflows/release.yml), which builds
 every desktop installer and the release-signed Android APK, generates
 `SHA256SUMS.txt`, attaches build provenance attestations and publishes the

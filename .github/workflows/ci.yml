@@ -114,3 +114,32 @@ jobs:
           dotnet tool install --global wix --version 5.0.2
           wix extension add -g WixToolset.UI.wixext/5.0.2 WixToolset.Util.wixext/5.0.2
           ./packaging/windows/test-msi.ps1
+
+  release-version:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [rust, mobile, packaging, windows-installer]
+    runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: version
+        name: Publish only an untagged workspace version
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["workspace"]["package"]["version"])')
+          if ! git show-ref --verify --quiet "refs/tags/v$version" && [[ $(git rev-parse origin/main) == "$GITHUB_SHA" ]]; then
+            echo 'publish=true' >> "$GITHUB_OUTPUT"
+          fi
+
+  release:
+    needs: release-version
+    if: needs.release-version.outputs.publish == 'true'
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/release.yml
+    secrets: inherit
