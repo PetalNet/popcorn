@@ -100,3 +100,17 @@ jobs:
 
       - name: Test
         run: flutter test
+
+  windows-installer:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test per-user MSI installation, upgrade and removal
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          wix extension add -g WixToolset.UI.wixext/5.0.2 WixToolset.Util.wixext/5.0.2
+          ./packaging/windows/test-msi.ps1

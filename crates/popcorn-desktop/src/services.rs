@@ -126,7 +126,38 @@ async fn signed_release(url: String, key: String) -> Result<SignedReleaseManifes
     Ok(signed)
 }
 fn asset_rank(name: &str) -> Option<u8> {
-    rank_for(env::consts::OS, env::consts::ARCH, name)
+    #[cfg(windows)]
+    let managed = msi_managed();
+    #[cfg(not(windows))]
+    let managed = false;
+    installer_rank(env::consts::OS, env::consts::ARCH, name, managed)
+}
+
+#[cfg(windows)]
+fn msi_managed() -> bool {
+    use winreg::{RegKey, enums::HKEY_CURRENT_USER};
+    let registered: std::io::Result<String> = RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey(r"Software\Popcorn")
+        .and_then(|key| key.get_value("Desktop"));
+    // The same user can also run a portable copy from another directory.
+    match registered {
+        Ok(path) => match (
+            fs::canonicalize(path),
+            env::current_exe().and_then(fs::canonicalize),
+        ) {
+            (Ok(a), Ok(b)) => a == b,
+            _ => true,
+        },
+        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+    }
+}
+
+fn installer_rank(os: &str, arch: &str, name: &str, managed: bool) -> Option<u8> {
+    let rank = rank_for(os, arch, name)?;
+    if managed {
+        return name.to_ascii_lowercase().ends_with(".msi").then_some(0);
+    }
+    Some(rank)
 }
 fn rank_for(os: &str, arch: &str, name: &str) -> Option<u8> {
     let name = name.to_ascii_lowercase();
@@ -225,11 +256,13 @@ pub async fn check_update() -> Result<UpdateInfo> {
         let asset = manifest
             .artifacts
             .iter()
-            .find(|a| platform(a))
-            .and_then(|a| {
+            .filter(|a| platform(a))
+            .filter_map(|a| {
                 let name = a.url.split(['?', '#']).next()?.rsplit('/').next()?;
-                Some((name, a.url.as_str()))
-            });
+                Some((asset_rank(name)?, name, a.url.as_str()))
+            })
+            .min_by_key(|a| a.0)
+            .map(|(_, name, url)| (name, url));
         return release(&manifest.version, "Verified release", "", asset);
     }
     let response = release_client(10)?
@@ -1097,4 +1130,14 @@ fn windows_binary_precedence() -> Result<()> {
     assert_eq!(find_binary_in(None, &dirs, "codex", false, false), None);
     fs::remove_dir_all(root)?;
     Ok(())
+}
+
+#[test]
+fn msi_updates_never_fall_back_to_file_copy() {
+    let rank = |name, managed| installer_rank("windows", "x86_64", name, managed);
+    assert_eq!(rank("Popcorn-windows-x64.msi", true), Some(0));
+    assert_eq!(rank("Popcorn-windows-x64.zip", true), None);
+    assert_eq!(rank("Popcorn.exe", true), None);
+    assert_eq!(rank("Popcorn-windows-arm64.msi", true), None);
+    assert_eq!(rank("Popcorn-windows-x64.zip", false), Some(0));
 }

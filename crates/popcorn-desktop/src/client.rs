@@ -1057,10 +1057,7 @@ async fn worker(mut commands: channel::UnboundedReceiver<Command>, events: mpsc:
                                     .rev()
                                     .find(|l| !l.trim().is_empty())
                                     .unwrap_or("Check permissions.");
-                                UpdateState::Error(format!(
-                                    "Installer failed. {}",
-                                    reason.chars().take(100).collect::<String>()
-                                ))
+                                UpdateState::Error(format!("Installer failed. {reason}"))
                             }
                             _ => UpdateState::Error("Installer failed. Try again.".into()),
                         }

@@ -6942,6 +6942,7 @@ dependencies = [
  "chrono",
  "clap",
  "dirs 6.0.0",
+ "embed-resource",
  "futures",
  "hex",
  "popcorn-core",
@@ -6994,6 +6995,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "tray-icon",
+ "winreg",
 ]
 
 [[package]]
@@ -7057,6 +7059,7 @@ dependencies = [
  "ciborium",
  "clap",
  "dirs 6.0.0",
+ "embed-resource",
  "futures",
  "hex",
  "iroh",

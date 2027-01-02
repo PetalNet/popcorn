@@ -1,12 +1,37 @@
 <?xml version="1.0" encoding="utf-8"?>
-<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <Package Name="Popcorn" Manufacturer="Popcorn Contributors"
+<Wix xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util"
+     xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Popcorn" Manufacturer="PetalNet"
            Version="$(var.Version)" Language="1033" Scope="perUser"
            UpgradeCode="05C50376-C470-4BAD-AD27-79896E7E364B">
     <MajorUpgrade DowngradeErrorMessage="A newer version of Popcorn is already installed." />
     <MediaTemplate EmbedCab="yes" />
     <Icon Id="PopcornIcon" SourceFile="$(var.IconPath)" />
     <Property Id="ARPPRODUCTICON" Value="PopcornIcon" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/PetalNet/popcorn" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/PetalNet/popcorn/issues" />
+    <Property Id="ARPURLUPDATEINFO" Value="https://github.com/PetalNet/popcorn/releases" />
+    <ui:WixUI Id="WixUI_FeatureTree" />
+    <WixVariable Id="WixUIBannerBmp" Value="$(var.Art)\58.bmp" />
+    <WixVariable Id="WixUIDialogBmp" Value="$(var.Art)\312.bmp" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.Art)\license.rtf" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Launch Popcorn" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <Property Id="WixShellExecTarget" Value="[#DesktopExe]" />
+    <CustomAction Id="LaunchPopcorn" BinaryRef="Wix4UtilCA_X64" DllEntry="WixShellExec"
+                  Execute="immediate" Impersonate="yes" Return="check" />
+    <UI>
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchPopcorn"
+               Order="1" Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed AND UILevel = 5" />
+    </UI>
+    <!-- Ask the GUI to close. Let Restart Manager identify locks by full path,
+         especially for llama-server which other applications also ship. -->
+    <util:CloseApplication Id="CloseDesktop" Target="popcorn-desktop.exe" CloseMessage="yes"
+        EndSessionMessage="yes" Timeout="5" RebootPrompt="no" Condition="WIX_UPGRADE_DETECTED OR REMOVE = &quot;ALL&quot;" />
+    <util:RestartResource Path="[INSTALLFOLDER]popcorn-desktop.exe" />
+    <util:RestartResource Path="[INSTALLFOLDER]popcorn-node.exe" />
+    <util:RestartResource Path="[INSTALLFOLDER]llama-server.exe" />
     <StandardDirectory Id="LocalAppDataFolder">
       <Directory Id="ProgramsDir" Name="Programs">
         <Directory Id="INSTALLFOLDER" Name="Popcorn">
@@ -14,11 +39,25 @@
             <File Id="DesktopExe" Source="$(var.BinDir)\popcorn-desktop.exe" />
             <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="Popcorn"
                       Target="[#DesktopExe]" WorkingDirectory="INSTALLFOLDER"
-                      Icon="PopcornIcon" />
+                      Icon="PopcornIcon">
+              <ShortcutProperty Key="System.AppUserModel.ID" Value="PetalNet.Popcorn" />
+            </Shortcut>
             <RegistryValue Root="HKCU" Key="Software\Popcorn" Name="Desktop"
                            Type="string" Value="[#DesktopExe]" KeyPath="yes" />
             <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
             <RemoveFolder Id="RemoveProgramsDir" Directory="ProgramsDir" On="uninstall" />
+          </Component>
+          <Component Id="DesktopLink" Guid="674AB80D-91CB-48AF-BB96-297F25A407A0">
+            <Shortcut Id="DesktopShortcut" Directory="DesktopFolder" Name="Popcorn"
+                      Target="[#DesktopExe]" WorkingDirectory="INSTALLFOLDER" Icon="PopcornIcon">
+              <ShortcutProperty Key="System.AppUserModel.ID" Value="PetalNet.Popcorn" />
+            </Shortcut>
+            <RegistryValue Root="HKCU" Key="Software\Popcorn" Name="DesktopLink" Type="integer" Value="1" KeyPath="yes" />
+          </Component>
+          <Component Id="UserPath" Guid="C17143DE-8BAB-4427-83BE-D42B6217A8B5">
+            <Environment Id="CliPath" Name="PATH" Value="[INSTALLFOLDER]" Action="set"
+                         Part="last" System="no" Permanent="no" />
+            <RegistryValue Root="HKCU" Key="Software\Popcorn" Name="UserPath" Type="integer" Value="1" KeyPath="yes" />
           </Component>
           <Component Id="Node" Guid="40DD9FFF-F4D4-4AD1-AB0C-92E31845D08C">
             <File Id="NodeExe" Source="$(var.BinDir)\popcorn-node.exe" />
@@ -35,7 +74,15 @@
       </Directory>
     </StandardDirectory>
     <StandardDirectory Id="ProgramMenuFolder" />
-    <Feature Id="Popcorn" Title="Popcorn" Level="1">
+    <StandardDirectory Id="DesktopFolder" />
+    <Feature Id="Popcorn" Title="Popcorn" Level="1" AllowAbsent="no" Display="expand"
+             Description="Desktop app, background node and command-line tools for your account.">
+      <Feature Id="AddDesktopLink" Title="Desktop shortcut" Level="2" Description="Open Popcorn from your desktop.">
+        <ComponentRef Id="DesktopLink" />
+      </Feature>
+      <Feature Id="AddUserPath" Title="Add to PATH" Level="2" Description="Run popcorn in new terminal windows.">
+        <ComponentRef Id="UserPath" />
+      </Feature>
       <ComponentRef Id="Desktop" />
       <ComponentRef Id="Node" />
       <ComponentRef Id="CLI" />

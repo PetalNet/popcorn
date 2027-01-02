@@ -120,6 +120,12 @@ function Update-Registration {
     if ($location -and ![string]::Equals($location.TrimEnd('\'), $destination, [StringComparison]::OrdinalIgnoreCase)) { return }
     $shell = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
     $uninstaller = Join-Path $destination 'uninstall.ps1'
+    # Legacy ZIPs have no uninstaller. Never register a nonexistent command.
+    if (![IO.File]::Exists($uninstaller)) {
+        if ($location) { Set-ItemProperty -LiteralPath $key -Name DisplayVersion -Value $newVersion }
+        return
+    }
+    Assert-PlainPath ([IO.FileInfo]$uninstaller)
     $values = @{
         DisplayName = 'Popcorn'
         DisplayVersion = $newVersion
@@ -168,7 +174,7 @@ function Expand-Payload {
             } finally { $source.Dispose() }
         }
     } finally { $archive.Dispose() }
-    foreach ($name in 'popcorn-desktop.exe','popcorn-node.exe','popcorn.exe','uninstall.ps1') {
+    foreach ($name in 'popcorn-desktop.exe','popcorn-node.exe','popcorn.exe') {
         Assert-PlainPath ([IO.FileInfo](Join-Path $stage $name))
     }
 }
@@ -210,6 +216,10 @@ try {
 
     Set-Location -LiteralPath $env:TEMP
     $zip = [IO.Path]::GetExtension($Asset) -eq '.zip'
+    $registered = (Get-ItemProperty -LiteralPath 'HKCU:\Software\Popcorn' -Name Desktop -ErrorAction SilentlyContinue).Desktop
+    if ($registered -eq (Join-Path $destination 'popcorn-desktop.exe') -and [IO.Path]::GetExtension($Asset) -ne '.msi') {
+        throw 'This installation requires the Popcorn MSI update.'
+    }
     if ($zip) {
         $stage = Join-Path $PSScriptRoot 'stage'
         $backup = Join-Path $PSScriptRoot 'backup'
@@ -245,10 +255,10 @@ try {
         }
     } elseif ([IO.Path]::GetExtension($Asset) -eq '.msi') {
         $installer = Start-Process -FilePath "$env:SystemRoot\System32\msiexec.exe" -ArgumentList "/i `"$Asset`" /passive /norestart" -Wait -PassThru
-        if ($installer.ExitCode -notin 0,3010) { throw 'Installer failed' }
+        if ($installer.ExitCode -notin 0,3010) { throw "Installer failed with exit code $($installer.ExitCode)" }
     } else {
         $installer = Start-Process -FilePath $Asset -Wait -PassThru
-        if ($installer.ExitCode -ne 0) { throw 'Installer failed' }
+        if ($installer.ExitCode -ne 0) { throw "Installer failed with exit code $($installer.ExitCode)" }
     }
 
     Start-PopcornApps

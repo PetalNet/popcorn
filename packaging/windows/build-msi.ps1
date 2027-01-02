@@ -30,7 +30,9 @@ $work = Join-Path $pkg ("work." + [guid]::NewGuid())
 $file = "Popcorn-$Version-x64.msi"
 New-Item -ItemType Directory -Force -Path $dist, $work | Out-Null
 try {
-    $wixArgs = @($source, '-arch', 'x64', '-d', "Version=$Version", '-d', "BinDir=$bin", '-d', "IconPath=$icon")
+    & (Join-Path $PSScriptRoot 'wizard.ps1') -Work $work -IconPath $icon
+    $wixArgs = @($source, '-ext', 'WixToolset.UI.wixext', '-ext', 'WixToolset.Util.wixext',
+                 '-d', "Art=$work", '-arch', 'x64', '-d', "Version=$Version", '-d', "BinDir=$bin", '-d', "IconPath=$icon")
     if ($LlamaDir) {
         $llama = (Resolve-Path -LiteralPath $LlamaDir).Path
         $server = Join-Path $llama 'llama-server.exe'
